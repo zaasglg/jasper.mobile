@@ -33,6 +33,27 @@ void main() {
   );
 
   test(
+    'single workspace scope removes nested projects from other workspaces',
+    () async {
+      final repository = _FakeProjectRepository(
+        projects: [
+          _project(id: 'root', workspaceId: 'w1').copyWith(
+            children: [_project(id: 'foreign-child', workspaceId: 'w2')],
+          ),
+          _project(id: 'foreign-root', workspaceId: 'w2'),
+        ],
+      );
+      final cubit = ProjectsCubit(repository);
+      addTearDown(cubit.close);
+
+      await cubit.loadForWorkspaces({'w1'}, primaryId: 'w1');
+
+      expect(cubit.state.projects.map((project) => project.id), ['root']);
+      expect(cubit.state.projects.single.children, isEmpty);
+    },
+  );
+
+  test(
     'multiple workspace projects stay combined on refresh and ignore late loads',
     () async {
       final repository = _FakeProjectRepository(
@@ -349,8 +370,9 @@ void main() {
     addTearDown(subscription.cancel);
     final load = cubit.loadForWorkspace(workspaceOne);
     await Future<void>.delayed(Duration.zero);
-    expect(cubit.state.isLoading, isTrue);
-    expect(cubit.state.projects, isEmpty);
+    expect(cubit.state.isLoading, isFalse);
+    expect(cubit.state.projects.single.id, 'root');
+    expect(cubit.state.isProgressLoading, isTrue);
     tasks.pending!.complete([
       const ProjectTaskModel(
         id: 'one',
@@ -370,7 +392,9 @@ void main() {
     expect(
       states
           .where((s) => s.projects.isNotEmpty)
-          .every((s) => s.projectTaskProgress['root'] == 50),
+          .every(
+            (s) => s.isProgressLoading || s.projectTaskProgress['root'] == 50,
+          ),
       isTrue,
     );
   });
@@ -472,7 +496,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       tasks.pending!.completeError(Exception('offline'));
       await load;
-      expect(cubit.state.projects, isEmpty);
+      expect(cubit.state.projects.single.id, 'root');
       expect(cubit.state.errorMessage, isNotNull);
       expect(cubit.state.isLoading, isFalse);
       tasks.pending = null;

@@ -143,12 +143,25 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/manage/:kind/:id',
-      builder: (context, state) => SpaceManagementScreen(
-        kind: state.pathParameters['kind'] == 'projects'
+      builder: (context, state) {
+        final kind = state.pathParameters['kind'] == 'projects'
             ? SpaceKind.project
-            : SpaceKind.workspace,
-        id: state.pathParameters['id']!,
-      ),
+            : SpaceKind.workspace;
+        final screen = SpaceManagementScreen(
+          kind: kind,
+          id: state.pathParameters['id']!,
+        );
+        if (kind != SpaceKind.project) return screen;
+        return MultiBlocProvider(
+          providers: [
+            BlocProvider<WorkspaceCubit>(
+              create: (_) => sl<WorkspaceCubit>()..load(),
+            ),
+            BlocProvider<ProjectsCubit>(create: (_) => sl<ProjectsCubit>()),
+          ],
+          child: screen,
+        );
+      },
     ),
     GoRoute(
       path: '/archives/:kind',

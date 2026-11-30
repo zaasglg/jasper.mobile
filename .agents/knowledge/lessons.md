@@ -10,6 +10,14 @@ No verified lessons recorded yet.
 
 ## Feature and architecture
 
+### Apply workspace scope to the complete project tree
+
+- Date: 2026-11-29
+- Scope: feature
+- Evidence: user correction; `projects_cubit_test.dart` covers a single-workspace scope with both foreign roots and foreign nested projects.
+- Lesson: Workspace selection must filter every project node, not only top-level API items. Rebuild nested children against the active scope so projects from deselected workspaces cannot remain visible under a retained root.
+- Apply when: changing multi-workspace project loading, project-tree normalization, or workspace selection.
+
 ### Normalize call events before formatting activity text
 
 - Date: 2026-11-24

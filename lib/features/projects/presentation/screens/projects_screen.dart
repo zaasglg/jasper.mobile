@@ -985,6 +985,20 @@ class _ProjectProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final state = context.watch<ProjectsCubit>().state;
+    if (state.isProgressLoading && state.projectTaskProgress.isEmpty) {
+      return const Align(
+        alignment: Alignment.centerRight,
+        child: SizedBox.square(
+          dimension: 14,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    if (state.progressErrorMessage != null &&
+        state.projectTaskProgress.isEmpty) {
+      return const Text('—', textAlign: TextAlign.right);
+    }
     final color = progress == 100
         ? AppColors.of(context).success
         : progress == 0

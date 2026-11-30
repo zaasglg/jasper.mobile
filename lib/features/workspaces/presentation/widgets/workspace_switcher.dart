@@ -43,7 +43,7 @@ class WorkspaceSwitcher extends StatelessWidget {
             style: FPopoverStyle(
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF1F212A) : Colors.white,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: isDark ? colors.border : const Color(0xFFE5E8F0),
                 ),
@@ -300,7 +300,7 @@ class _WorkspacePopoverContent extends StatelessWidget {
                           vertical: 2.5,
                         ),
                         decoration: BoxDecoration(
-                          color: colors.outgoingMessage,
+                          color: colors.badgeSurface,
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
@@ -308,7 +308,7 @@ class _WorkspacePopoverContent extends StatelessWidget {
                           style: GoogleFonts.inter(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: colors.accent,
+                            color: colors.muted,
                             height: 1.1,
                           ),
                         ),
@@ -451,9 +451,7 @@ class _WorkspacePopoverContent extends StatelessWidget {
                 color: isDark ? colors.border : const Color(0xFFF0F2F7),
               ),
               Container(
-                color: isDark
-                    ? const Color(0xFF191B23)
-                    : const Color(0xFFFAFBFD),
+                color: Colors.transparent,
                 padding: const EdgeInsets.all(6),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -461,7 +459,7 @@ class _WorkspacePopoverContent extends StatelessWidget {
                     _WorkspaceActionRow(
                       icon: LucideIcons.plus,
                       label: tr(context, 'Создать workspace'),
-                      accent: true,
+                      accent: false,
                       onTap: () {
                         controller.hide();
                         onCreate();
@@ -515,23 +513,21 @@ class _WorkspaceOptionRow extends StatelessWidget {
           duration: const Duration(milliseconds: 140),
           decoration: BoxDecoration(
             color: selected
-                ? (isDark
-                      ? colors.outgoingMessage.withValues(alpha: 0.65)
-                      : colors.outgoingMessage)
+                ? colors.ink.withValues(alpha: isDark ? 0.07 : 0.035)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(7),
           ),
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(7),
               onTap: onTap,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 8,
+                    vertical: 6,
                   ),
                   child: Row(
                     children: [
@@ -545,9 +541,7 @@ class _WorkspaceOptionRow extends StatelessWidget {
                           style: GoogleFonts.inter(
                             fontSize: 14,
                             height: 1.25,
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
+                            fontWeight: FontWeight.w500,
                             color: colors.ink,
                           ),
                         ),
@@ -560,7 +554,7 @@ class _WorkspaceOptionRow extends StatelessWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: selected ? colors.accent : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(4),
                           border: selected
                               ? null
                               : Border.all(

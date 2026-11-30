@@ -109,16 +109,17 @@ void main() {
       scaffoldKey.currentState!.openDrawer();
       await tester.pumpAndSettle();
 
-      final settingsPosition = tester.getCenter(find.text('Настройки'));
       expect(find.text('Проекты'), findsNothing);
       expect(find.text('Тестовый проект'), findsNothing);
       expect(find.text('Архивированные'), findsOneWidget);
       expect(find.text('Создать Workspace'), findsNothing);
+      expect(find.text('Участники и доступы'), findsNothing);
       await capture('collapsed-375x480');
       await tester.tap(find.byKey(const Key('drawer-workspace-switcher')));
       await tester.pumpAndSettle();
       expect(find.text('Проекты'), findsNothing);
       expect(find.text('Цифровизация'), findsNWidgets(2));
+      expect(find.text('Участники и доступы'), findsOneWidget);
       await capture('expanded-375x480');
       await tester.ensureVisible(find.byKey(const Key('add-workspace-row')));
       await tester.pumpAndSettle();
@@ -146,7 +147,8 @@ void main() {
       await tester.ensureVisible(cancelButton);
       await tester.pump(const Duration(milliseconds: 300));
       expect(cancelButton, findsOneWidget);
-      expect(tester.getCenter(find.text('Настройки')), settingsPosition);
+      final accessPosition = tester.getCenter(find.text('Участники и доступы'));
+      expect(accessPosition.dy, inInclusiveRange(0, 480));
       expect(tester.takeException(), isNull);
       await tester.tap(cancelButton);
       await tester.pumpAndSettle();

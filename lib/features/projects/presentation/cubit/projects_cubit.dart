@@ -263,16 +263,20 @@ class ProjectsCubit extends Cubit<ProjectsState> {
             )).expand((projects) => projects).toList()
           : await repository.getProjects();
       if (revision != _loadRevision || isClosed) return;
-      final filtered = allProjects
-          .where((project) => scope.contains(project.workspaceId))
-          .toList(growable: false);
+      final filtered = _filterProjectsForScope(allProjects, scope);
       final projects = _pinnedFirst(filtered);
       final taskProjectIds = _collectProjectIds(projects);
       var summaries = const <String, ProjectTaskSummary>{};
       if (_taskRepository != null && taskProjectIds.isNotEmpty) {
         // Publish the project snapshot and its calculated progress together.
         // During refresh the previous complete snapshot remains visible.
-        emit(state.copyWith(isProgressLoading: true));
+        emit(
+          state.copyWith(
+            projects: keepContent ? null : projects,
+            isLoading: false,
+            isProgressLoading: true,
+          ),
+        );
         try {
           final tasks = await _taskRepository.getTasksForProjectIds(
             taskProjectIds,
@@ -349,6 +353,17 @@ class ProjectsCubit extends Cubit<ProjectsState> {
       );
     }
   }
+
+  List<ProjectModel> _filterProjectsForScope(
+    List<ProjectModel> projects,
+    Set<String> scope,
+  ) => [
+    for (final project in projects)
+      if (scope.contains(project.workspaceId))
+        project.copyWith(
+          children: _filterProjectsForScope(project.children, scope),
+        ),
+  ];
 
   void selectProject(String projectId) {
     if (!_collectProjectIds(state.projects).contains(projectId) ||
