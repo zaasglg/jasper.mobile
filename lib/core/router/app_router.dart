@@ -1,3 +1,6 @@
+import '../../features/kanban/presentation/screens/task_archive_screen.dart';
+import '../../features/profile/presentation/cubit/profile_state.dart';
+import '../../features/kanban/presentation/screens/task_move_screen.dart';
 import '../../features/calls/domain/entities/call_room.dart';
 import '../../features/calls/presentation/protocol/call_protocol_screen.dart';
 import '../../features/projects/domain/entities/project_model.dart';
@@ -251,6 +254,22 @@ final appRouter = GoRouter(
         child: const TaskCreationScreen(),
       ),
     ),
+    GoRoute(
+      path: '/projects/:projectId/task-archive',
+      redirect: (_, state) => state.extra is ProjectModel ? null : '/projects',
+      builder: (context, state) => BlocProvider(
+        create: (_) => sl<ProfileCubit>()..load(),
+        child: BlocBuilder<ProfileCubit, ProfileState>(
+          builder: (_, profile) => TaskArchiveScreen(
+            project: state.extra! as ProjectModel,
+            canDelete:
+                profile is ProfileLoaded &&
+                ['ADMIN', 'SUPER_ADMIN'].contains(profile.profile.role),
+          ),
+        ),
+      ),
+    ),
+    taskMoveRoute(),
     GoRoute(
       path: '/tasks/:taskId',
       builder: (context, state) {

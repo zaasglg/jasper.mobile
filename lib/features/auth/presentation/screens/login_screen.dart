@@ -124,7 +124,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: EdgeInsets.symmetric(
-                        horizontal: isWide ? 48 : 20,
+                        horizontal: isWide ? 48 : 24,
                         vertical: isWide ? 40 : 20,
                       ),
                       child: ConstrainedBox(
@@ -179,7 +179,12 @@ class _LoginScreenState extends State<LoginScreen> {
     required bool showLogo,
   }) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(28, 30, 28, 26),
+      padding: EdgeInsets.fromLTRB(
+        showLogo ? 0 : 28,
+        30,
+        showLogo ? 0 : 28,
+        26,
+      ),
       child: Form(
         key: _formKey,
         child: Column(
@@ -188,7 +193,7 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             if (showLogo) ...[
               const AppLogo(height: 24),
-              const SizedBox(height: AppSpacing.lg * 2),
+              const SizedBox(height: AppSpacing.xl),
             ],
             Text(
               tr(context, 'Войти в JosparBee'),
@@ -200,17 +205,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(height: 10),
-            Text(
-              tr(context, 'Ваши задачи, проекты и команда — рядом.'),
-              style: GoogleFonts.inter(
-                color: _muted(context),
-                fontSize: 14,
-                height: 1.5,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 24),
             _buildGoogleButton(isLoading),
             if (_supportsNativeAppleSignIn) ...[
               const SizedBox(height: 12),
@@ -352,7 +347,6 @@ class _LoginScreenState extends State<LoginScreen> {
       autofillHints: const <String>[AutofillHints.password],
       style: _fieldTextStyle,
       decoration: _fieldDecoration(
-        hintText: 'Введите пароль',
         prefixIcon: LucideIcons.lock,
         suffixIcon: IconButton(
           onPressed: isLoading
@@ -384,8 +378,8 @@ class _LoginScreenState extends State<LoginScreen> {
   );
 
   InputDecoration _fieldDecoration({
-    required String hintText,
     required IconData prefixIcon,
+    String? hintText,
     Widget? suffixIcon,
   }) {
     OutlineInputBorder border(Color color, [double width = 1]) {
@@ -471,15 +465,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   color: Colors.white,
                 ),
               )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(tr(context, 'Войти')),
-                  SizedBox(width: 9),
-                  Icon(LucideIcons.arrowRight, size: AppIconSizes.standard),
-                ],
-              ),
+            : Text(tr(context, 'Войти')),
       ),
     );
   }
@@ -555,7 +541,7 @@ class _BrandStory extends StatelessWidget {
           Text(
             tr(
               context,
-              'Управляйте задачами, командой и проектами\nв едином рабочем пространстве JosparBee.',
+              'Управляйте задачами, командой и проектами\nв едином workspace JosparBee.',
             ),
             style: GoogleFonts.inter(
               color: _LoginScreenState._muted(context),

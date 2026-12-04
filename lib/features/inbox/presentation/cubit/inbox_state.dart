@@ -1,3 +1,4 @@
+import '../../domain/entities/inbox_attachment.dart';
 import 'package:equatable/equatable.dart';
 
 import '../../domain/entities/inbox_task_model.dart';
@@ -10,6 +11,7 @@ class InboxState extends Equatable {
     this.tasks = const <InboxTaskModel>[],
     this.errorMessage,
     this.isCreating = false,
+    this.draftFiles = const [],
     this.creationErrorMessage,
     this.completingTaskIds = const <String>{},
     this.completionErrorMessage,
@@ -19,6 +21,7 @@ class InboxState extends Equatable {
   final List<InboxTaskModel> tasks;
   final String? errorMessage;
   final bool isCreating;
+  final List<InboxAttachment> draftFiles;
   final String? creationErrorMessage;
   final Set<String> completingTaskIds;
   final String? completionErrorMessage;
@@ -29,6 +32,7 @@ class InboxState extends Equatable {
     String? errorMessage,
     bool clearError = false,
     bool? isCreating,
+    List<InboxAttachment>? draftFiles,
     String? creationErrorMessage,
     bool clearCreationError = false,
     Set<String>? completingTaskIds,
@@ -40,6 +44,7 @@ class InboxState extends Equatable {
       tasks: tasks ?? this.tasks,
       errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
       isCreating: isCreating ?? this.isCreating,
+      draftFiles: draftFiles ?? this.draftFiles,
       creationErrorMessage: clearCreationError
           ? null
           : creationErrorMessage ?? this.creationErrorMessage,
@@ -56,6 +61,7 @@ class InboxState extends Equatable {
     tasks,
     errorMessage,
     isCreating,
+    draftFiles,
     creationErrorMessage,
     completingTaskIds,
     completionErrorMessage,

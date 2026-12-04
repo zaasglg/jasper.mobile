@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/storage/auth_token_storage.dart';
 import '../../../../core/storage/workspace_selection_storage.dart';
+import '../../domain/exceptions/auth_exception.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../apple_auth_provider.dart';
 import '../../domain/entities/login_request.dart';
@@ -238,11 +239,3 @@ class AuthRepositoryImpl
   }
 }
 
-class AuthException implements Exception {
-  const AuthException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}

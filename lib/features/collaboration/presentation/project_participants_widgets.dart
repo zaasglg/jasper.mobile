@@ -259,7 +259,7 @@ class ProjectParticipantRow extends StatelessWidget {
                             member.access == 'parent')
                           const ParticipantBadge('Гость проекта', accent: true),
                         if (member.isWorkspaceOwner)
-                          const ParticipantBadge('Владелец воркспейса'),
+                          const ParticipantBadge('Владелец workspace'),
                       ],
                     ),
                     if (member.email.isNotEmpty)

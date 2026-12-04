@@ -317,7 +317,7 @@ void main() {
     );
     final before = tester.getTopLeft(find.byType(DashboardWidgetPanel)).dy;
     await tester.drag(
-      find.textContaining('отстаёт по срокам'),
+      find.textContaining('с истёкшим сроком'),
       const Offset(0, -120),
     );
     await tester.pumpAndSettle();
@@ -470,9 +470,9 @@ void main() {
         tester,
         const DashboardWidgetSlot(id: 'daily-motivation', instanceId: 'ai'),
       );
-      expect(find.text('AI РЕКОМЕНДАЦИИ'), findsOneWidget);
+      expect(find.text('AI рекомендации'), findsOneWidget);
       expect(
-        find.textContaining('отстаёт по срокам', findRichText: true),
+        find.textContaining('с истёкшим сроком', findRichText: true),
         findsOneWidget,
       );
       expect(find.textContaining('Алия', findRichText: true), findsOneWidget);
@@ -492,7 +492,7 @@ void main() {
         completedRecommendations: true,
       );
       expect(find.text('Нет рекомендаций'), findsOneWidget);
-      expect(find.textContaining('отстаёт по срокам'), findsNothing);
+      expect(find.textContaining('с истёкшим сроком'), findsNothing);
     },
   );
   testWidgets(

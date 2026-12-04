@@ -1,3 +1,4 @@
+import '../../data/services/chat_gallery_picker.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/widgets/app_action_menu.dart';
 import '../../domain/repositories/channel_image_repository.dart';
@@ -47,6 +48,7 @@ import '../../../../core/widgets/user_avatar.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../data/models/chat_conversation_model.dart';
 import '../../data/models/chat_message_model.dart';
+import '../chat_display_text.dart';
 import '../cubit/conversation_cubit.dart';
 
 class _DeliveryIndicator extends StatelessWidget {
@@ -203,7 +205,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     try {
       final workspaceId = await sl<WorkspaceSelectionStorage>().read();
       if (workspaceId == null) {
-        throw const ChatException('Выберите рабочее пространство.');
+        throw const ChatException('Выберите workspace.');
       }
       final chat = widget.conversation;
       List<String> invitees = [chat.id];
@@ -629,6 +631,7 @@ class _ConversationScreenState extends State<ConversationScreen>
                 onSend: _send,
                 onVoiceSend: _sendVoice,
                 onFiles: _pickFiles,
+                onGallery: () => _pickFiles(gallery: true),
                 onVideo: _recordVideo,
               ),
             ],
@@ -652,10 +655,12 @@ class _ConversationScreenState extends State<ConversationScreen>
     return sent;
   }
 
-  Future<void> _pickFiles() async {
+  Future<void> _pickFiles({bool gallery = false}) async {
     FocusManager.instance.primaryFocus?.unfocus();
     try {
-      final files = await FilePicker.pickFiles();
+      final files = gallery
+          ? await ChatGalleryPicker.pick()
+          : await FilePicker.pickFiles();
       if (!mounted || files.isEmpty) return;
       await showModalBottomSheet<void>(
         context: context,
@@ -671,7 +676,12 @@ class _ConversationScreenState extends State<ConversationScreen>
             context: context,
             tone: AppSnackBarTone.error,
             content: Text(
-              tr(context, 'Не удалось выбрать файлы. Попробуйте ещё раз.'),
+              tr(
+                context,
+                gallery
+                    ? 'Не удалось открыть галерею. Проверьте доступ к фото в настройках приложения.'
+                    : 'Не удалось выбрать файлы. Попробуйте ещё раз.',
+              ),
             ),
           ),
         );
@@ -831,7 +841,7 @@ class ConversationSectionButton extends StatelessWidget {
   }
 }
 
-class _MessageList extends StatelessWidget {
+class _MessageList extends StatefulWidget {
   const _MessageList({
     required this.scrollController,
     required this.state,
@@ -852,7 +862,60 @@ class _MessageList extends StatelessWidget {
   final ChatConversationModel conversation;
 
   @override
+  State<_MessageList> createState() => _MessageListState();
+}
+
+class _MessageListState extends State<_MessageList> {
+  late List<ChatMessageModel> _messages;
+  late Map<String, int> _indices;
+  bool _focusedMessageMissing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _updateMessages();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MessageList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.state.messages, widget.state.messages) ||
+        oldWidget.searchQuery != widget.searchQuery ||
+        oldWidget.focusedMessageId != widget.focusedMessageId) {
+      _updateMessages();
+    }
+  }
+
+  void _updateMessages() {
+    final query = widget.searchQuery.toLowerCase();
+    final messages =
+        widget.state.messages
+            .where(
+              (message) =>
+                  query.isEmpty ||
+                  '${message.text} ${message.authorName}'
+                      .toLowerCase()
+                      .contains(query),
+            )
+            .toList()
+          ..sort((left, right) => right.createdAt.compareTo(left.createdAt));
+    final focusedId = widget.focusedMessageId;
+    final focusedIndex = focusedId == null
+        ? 0
+        : messages.indexWhere((message) => message.id == focusedId);
+    _focusedMessageMissing = focusedIndex < 0;
+    if (focusedIndex > 0) messages.removeRange(0, focusedIndex);
+    _messages = messages;
+    _indices = <String, int>{};
+    for (var index = 0; index < messages.length; index++) {
+      _indices.putIfAbsent(messages[index].id, () => index);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
+    final conversation = widget.conversation;
     if (state.isLoading && state.messages.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -876,31 +939,14 @@ class _MessageList extends StatelessWidget {
             : 'Начните переписку с ${conversation.title}',
       );
     }
-    final messages =
-        state.messages
-            .where(
-              (message) =>
-                  searchQuery.isEmpty ||
-                  '${message.text} ${message.authorName}'
-                      .toLowerCase()
-                      .contains(searchQuery.toLowerCase()),
-            )
-            .toList()
-          ..sort((left, right) => right.createdAt.compareTo(left.createdAt));
-    if (focusedMessageId != null) {
-      final index = messages.indexWhere(
-        (message) => message.id == focusedMessageId,
+    if (_focusedMessageMissing) {
+      return _CenteredState(
+        icon: LucideIcons.messageCircle,
+        title: tr(context, 'Исходное сообщение больше недоступно'),
       );
-      if (index < 0) {
-        return _CenteredState(
-          icon: LucideIcons.messageCircle,
-          title: tr(context, 'Исходное сообщение больше недоступно'),
-        );
-      }
-      if (index > 0) {
-        messages.removeRange(0, index);
-      }
     }
+    final messages = _messages;
+    final indices = _indices;
     if (messages.isEmpty) {
       return _CenteredState(
         icon: LucideIcons.search,
@@ -937,9 +983,9 @@ class _MessageList extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: context.read<ConversationCubit>().load,
       child: ListView.builder(
-        controller: scrollController,
+        controller: widget.scrollController,
         key: PageStorageKey(
-          'conversation-messages-${conversation.threadId}-${focusedMessageId ?? ''}',
+          'conversation-messages-${conversation.threadId}-${widget.focusedMessageId ?? ''}',
         ),
         reverse: true,
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -953,10 +999,7 @@ class _MessageList extends StatelessWidget {
         itemCount: messages.length,
         findChildIndexCallback: (key) {
           if (key is! ValueKey<String>) return null;
-          final index = messages.indexWhere(
-            (message) => message.id == key.value,
-          );
-          return index < 0 ? null : index;
+          return indices[key.value];
         },
         itemBuilder: (context, index) {
           final message = messages[index];
@@ -973,7 +1016,7 @@ class _MessageList extends StatelessWidget {
                 ConversationDateDivider(label: dateLabel(message.createdAt)),
               _MessageRow(
                 message: messages[index],
-                people: people,
+                people: widget.people,
                 showAuthor: conversation.isChannel && groupStart,
                 showAvatar: conversation.isChannel && groupEnd,
                 reserveAvatar: conversation.isChannel,
@@ -981,10 +1024,10 @@ class _MessageList extends StatelessWidget {
                 groupEnd: groupEnd,
                 isMine:
                     messages[index].isPending ||
-                    (currentUserId != null &&
-                        currentUserId!.isNotEmpty &&
-                        messages[index].authorId == currentUserId) ||
-                    sentMessageIds.contains(messages[index].id),
+                    (widget.currentUserId != null &&
+                        widget.currentUserId!.isNotEmpty &&
+                        messages[index].authorId == widget.currentUserId) ||
+                    widget.sentMessageIds.contains(messages[index].id),
               ),
             ],
           );
@@ -1272,7 +1315,7 @@ class _MessageBody extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  quote.excerpt,
+                  chatDisplayText(quote.excerpt),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12),
@@ -1336,14 +1379,13 @@ class _MessageBody extends StatelessWidget {
       height: 1.35,
       color: Theme.of(context).colorScheme.onSurface,
     );
-    final matches = RegExp(r'@\[([^\]]+)\]').allMatches(message.text);
+    final text = chatDisplayText(message.text);
+    final matches = RegExp(r'@\[([^\]]+)\]').allMatches(text);
     final spans = <InlineSpan>[];
     var position = 0;
     for (final match in matches) {
       if (match.start > position) {
-        spans.add(
-          TextSpan(text: message.text.substring(position, match.start)),
-        );
+        spans.add(TextSpan(text: text.substring(position, match.start)));
       }
       final name = match.group(1)!;
       final candidates = people
@@ -1405,7 +1447,7 @@ class _MessageBody extends StatelessWidget {
       );
       position = match.end;
     }
-    spans.add(TextSpan(text: message.text.substring(position)));
+    spans.add(TextSpan(text: text.substring(position)));
     return Text.rich(
       TextSpan(style: style, children: spans),
       textWidthBasis: TextWidthBasis.longestLine,
@@ -1413,64 +1455,107 @@ class _MessageBody extends StatelessWidget {
   }
 }
 
-void _showMention(
+Future<void> _showMention(
   BuildContext context,
   String name,
   ChatConversationModel? person,
-) {
-  showModalBottomSheet<void>(
+) async {
+  final username = person?.username?.trim().replaceFirst(RegExp(r'^@+'), '');
+  final email = person?.email?.trim();
+  final openChat = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
-    constraints: BoxConstraints.tightFor(
-      width: MediaQuery.sizeOf(context).width,
-    ),
-    builder: (sheetContext) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _Avatar(
-              conversation:
-                  person ??
-                  ChatConversationModel(
-                    id: '',
-                    threadId: '',
-                    title: name,
-                    isChannel: false,
-                  ),
-              size: 56,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              name,
-              style: GoogleFonts.inter(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (person != null) ...[
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.pop(sheetContext);
-                  context.push(
-                    '/messenger/${Uri.encodeComponent(person.id)}',
-                    extra: person,
-                  );
-                },
-                icon: const Icon(
-                  LucideIcons.messageCircle,
-                  size: AppIconSizes.standard,
+    builder: (sheetContext) {
+      final colors = Theme.of(sheetContext).colorScheme;
+      final details = <String>[
+        if (person?.isOnline == true) tr(sheetContext, 'В сети'),
+        if (username != null && username.isNotEmpty && '@$username' != name)
+          '@$username',
+        if (email != null && email.isNotEmpty && email != name) email,
+      ];
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: _Avatar(
+                  conversation:
+                      person ??
+                      ChatConversationModel(
+                        id: '',
+                        threadId: '',
+                        title: name,
+                        isChannel: false,
+                      ),
+                  size: 44,
                 ),
-                label: Text(tr(context, 'Написать сообщение')),
+                title: Text(
+                  name,
+                  style: AppTypography.body(sheetContext)?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colors.onSurface,
+                  ),
+                ),
+                subtitle: details.isEmpty
+                    ? null
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [for (final detail in details) Text(detail)],
+                      ),
               ),
+              if (person != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonal(
+                    key: const Key('mention-open-chat'),
+                    onPressed: () => Navigator.pop(sheetContext, true),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.smMd,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          LucideIcons.messageCircle,
+                          size: AppIconSizes.standard,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Flexible(
+                          child: Text(
+                            tr(sheetContext, 'Написать сообщение'),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
+  if (openChat == true && context.mounted && person != null) {
+    await context.push(
+      '/messenger/${Uri.encodeComponent(person.id)}',
+      extra: person,
+    );
+  }
 }
 
 class _AttachmentMessage extends StatefulWidget {
@@ -1958,6 +2043,7 @@ class _Composer extends StatelessWidget {
     required this.onSend,
     required this.onVoiceSend,
     required this.onFiles,
+    required this.onGallery,
     required this.onVideo,
     this.channelName,
     this.focusNode,
@@ -1970,6 +2056,7 @@ class _Composer extends StatelessWidget {
   final VoidCallback onSend;
   final Future<bool> Function(String, int) onVoiceSend;
   final VoidCallback onFiles;
+  final VoidCallback onGallery;
   final VoidCallback onVideo;
   final String? channelName;
 
@@ -1997,6 +2084,7 @@ class _Composer extends StatelessWidget {
       onTextSend: onSend,
       onVoiceSend: onVoiceSend,
       onFiles: onFiles,
+      onGallery: onGallery,
       onVideo: onVideo,
       textField: TextField(
         focusNode: focusNode,

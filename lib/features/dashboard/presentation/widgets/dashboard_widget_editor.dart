@@ -337,7 +337,9 @@ class DashboardEditActions extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 48),
             child: Text(
               slot.definition?.title ?? slot.id,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
         ),

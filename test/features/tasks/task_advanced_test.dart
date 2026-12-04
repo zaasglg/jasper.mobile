@@ -120,6 +120,12 @@ void main() {
       await tester.pumpAndSettle();
       final attach = find.byTooltip('Прикрепить файлы к комментарию');
       await tester.ensureVisible(attach);
+      final input = find.byKey(const Key('discussion_input'));
+      final sendButton = find.byKey(const Key('discussion_send'));
+      final attachBounds = tester.getRect(attach);
+      expect(tester.getRect(input).bottom, lessThanOrEqualTo(attachBounds.top));
+      expect(tester.getCenter(sendButton).dy, attachBounds.center.dy);
+      expect(tester.getCenter(sendButton).dx, greaterThan(attachBounds.right));
       await tester.tap(attach);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Файлы').last);

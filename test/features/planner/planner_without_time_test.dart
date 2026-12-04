@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:dio/dio.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -138,6 +139,58 @@ Future<void> _saveEditor(WidgetTester tester) async {
 }
 
 void main() {
+  test('linked all-day uses ordinary POST then hasTime PATCH', () async {
+    final api = _Api();
+    final day = DateTime(2026, 11, 30);
+    await _repository(api).addTask(
+      projectId: 'p',
+      taskId: 'task',
+      scheduledAt: null,
+      plannedDate: day,
+      durationMinutes: 30,
+    );
+    expect(api.writes.map((r) => r.path), [
+      'project-planner/p/tasks',
+      'project-planner/items/entry',
+    ]);
+    expect(api.writes.first.data, {
+      'taskId': 'task',
+      'scheduledAt': day.toUtc().toIso8601String(),
+      'durationMinutes': 30,
+    });
+    expect(api.writes.last.data, {
+      'scheduledAt': day.toUtc().toIso8601String(),
+      'hasTime': false,
+    });
+    final loaded = (await _repository(api).load()).single;
+    expect(loaded.scheduledAt, isNull);
+    expect(loaded.plannedDate, day);
+  });
+  test(
+    'failed second request reports partial creation without deleting it',
+    () async {
+      final api = _Api()..oldServer = true;
+      await expectLater(
+        _repository(api).addTask(
+          projectId: 'p',
+          taskId: 'task',
+          scheduledAt: null,
+          plannedDate: DateTime(2026, 11, 30),
+          durationMinutes: 30,
+        ),
+        throwsA(
+          isA<PlannerException>().having(
+            (e) => e.message,
+            'message',
+            contains('на 00:00'),
+          ),
+        ),
+      );
+      expect(api.rows, hasLength(1));
+      expect(api.writes.map((r) => r.method), ['POST', 'PATCH']);
+    },
+  );
+
   testWidgets(
     'timed task moves from 10 to 14:30 through adaptive occupied slots on release',
     (tester) async {
@@ -320,119 +373,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'resizing keeps the adaptive scale fixed and saves duration once on release',
-    (tester) async {
-      final day = plannerDate(plannerNow());
-      final start = DateTime(day.year, day.month, day.day, 9).toUtc();
-      final api = _Api()
-        ..rows.add({
-          'id': 'resize-me',
-          'title': 'Изменить длительность',
-          'taskId': 'original-task',
-          'projectId': 'project',
-          'scheduledAt': start.toIso8601String(),
-          'durationMinutes': 30,
-        });
-      await _show(tester, api);
-      final card = find.byKey(const ValueKey('planner-agenda-resize-me'));
-      final before = tester.getRect(card);
-      final noonY = tester.getTopLeft(find.text('12:00')).dy;
-      final gapRate = (noonY - before.bottom - 2) / 150;
-      final handle = find.byKey(const ValueKey('planner-resize-resize-me'));
-      final task = find.byKey(const ValueKey('planner-agenda-resize-me'));
-      expect(
-        tester.getCenter(handle).dx,
-        closeTo(tester.getCenter(task).dx, 0.01),
-      );
-      final origin = tester.getCenter(handle);
-      final gesture = await tester.startGesture(origin);
-      await gesture.moveTo(origin + Offset(0, gapRate * 30));
-      await tester.pump();
-      expect(find.text('60 мин'), findsOneWidget);
-      expect(tester.getTopLeft(find.text('12:00')).dy, closeTo(noonY, .1));
-      expect(
-        tester.getRect(card).bottom - before.bottom,
-        closeTo(gapRate * 30, .1),
-      );
-      expect(api.writes, isEmpty);
-      await gesture.up();
-      await _flush(tester);
-      expect(api.writes, hasLength(1));
-      expect(api.writes.single.method, 'PATCH');
-      expect(api.writes.single.path, 'project-planner/items/resize-me');
-      expect(api.writes.single.data['durationMinutes'], 60);
-      expect(api.writes.single.data['scheduledAt'], start.toIso8601String());
-      expect((api.writes.single.data as Map).containsKey('title'), isFalse);
-      expect(find.byKey(const Key('planner-resize-preview')), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('cancelled resize writes nothing and restores original size', (
-    tester,
-  ) async {
+  testWidgets('day agenda omits the duration resize handle', (tester) async {
     final day = plannerDate(plannerNow());
     final api = _Api()
       ..rows.add({
-        'id': 'cancel-resize',
-        'title': 'Отменить размер',
+        'id': 'timed',
+        'title': 'Запланированная задача',
+        'durationMinutes': 60,
         'scheduledAt': DateTime(
           day.year,
           day.month,
           day.day,
           9,
         ).toUtc().toIso8601String(),
-        'durationMinutes': 30,
       });
     await _show(tester, api);
-    final card = find.byKey(const ValueKey('planner-agenda-cancel-resize'));
-    final size = tester.getSize(card);
-    final gesture = await tester.startGesture(
-      tester.getCenter(
-        find.byKey(const ValueKey('planner-resize-cancel-resize')),
-      ),
-    );
-    await gesture.moveBy(const Offset(0, 40));
-    await tester.pump();
-    expect(find.byKey(const Key('planner-resize-preview')), findsOneWidget);
-    await gesture.cancel();
-    await _flush(tester);
-    expect(api.writes, isEmpty);
-    expect(tester.getSize(card), size);
-    expect(find.byKey(const Key('planner-resize-preview')), findsNothing);
-  });
-
-  testWidgets('failed resize restores duration and leaves handle available', (
-    tester,
-  ) async {
-    final day = plannerDate(plannerNow());
-    final api = _Api()
-      ..rejectTimeChange = true
-      ..rows.add({
-        'id': 'failed-resize',
-        'title': 'Ошибка размера',
-        'scheduledAt': DateTime(
-          day.year,
-          day.month,
-          day.day,
-          9,
-        ).toUtc().toIso8601String(),
-        'durationMinutes': 30,
-      });
-    await _show(tester, api);
-    final card = find.byKey(const ValueKey('planner-agenda-failed-resize'));
-    final size = tester.getSize(card);
-    final handle = find.byKey(const ValueKey('planner-resize-failed-resize'));
-    final gesture = await tester.startGesture(tester.getCenter(handle));
-    await gesture.moveBy(const Offset(0, 45));
-    await tester.pump();
-    await gesture.up();
-    await _flush(tester);
-    expect(api.writes, hasLength(1));
-    expect(tester.getSize(card), size);
-    expect(handle, findsOneWidget);
-    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('planner-agenda-timed')), findsOneWidget);
+    expect(find.byKey(const ValueKey('planner-resize-timed')), findsNothing);
   });
 
   testWidgets(
@@ -760,14 +717,19 @@ void main() {
         plannedDate: day,
         durationMinutes: 30,
       );
-      expect(api.writes.last.path, 'project-planner/p/day-tasks');
+      expect(api.writes[api.writes.length - 2].path, 'project-planner/p/tasks');
+      expect(api.writes.last.data['hasTime'], isFalse);
       await repo.addTask(
         inboxTaskId: 'inbox',
         scheduledAt: null,
         plannedDate: day,
         durationMinutes: 30,
       );
-      expect(api.writes.last.path, 'project-planner/account/day-inbox-tasks');
+      expect(
+        api.writes[api.writes.length - 2].path,
+        'project-planner/account/inbox-tasks',
+      );
+      expect(api.writes.last.data['hasTime'], isFalse);
       final item = (await repo.load()).first;
       await repo.update(
         item,
@@ -875,7 +837,10 @@ void main() {
     expect(api.writes, isEmpty);
     await tester.tap(find.byKey(const Key('schedule-confirm')));
     await _flush(tester);
-    expect(api.writes.single.path, 'project-planner/p/day-tasks');
+    expect(api.writes.map((request) => request.path), [
+      'project-planner/p/tasks',
+      'project-planner/items/entry',
+    ]);
     expect(cubit.state.items.single.scheduledAt, isNull);
     expect(cubit.state.items.single.task!.progress, 40);
   });
@@ -886,6 +851,7 @@ void main() {
     final tomorrow = DateTime(today.year, today.month, today.day + 1);
     final api = _Api()
       ..rows.addAll([
+        {'id': 'undated', 'title': 'Задача без даты', 'hasTime': false},
         {
           'id': 'today',
           'title': 'Сегодняшний план',
@@ -899,6 +865,10 @@ void main() {
       ]);
     await _show(tester, api);
     expect(
+      find.byKey(const ValueKey('planner-unscheduled-undated')),
+      findsNothing,
+    );
+    expect(
       find.byKey(const ValueKey('planner-unscheduled-today')),
       findsOneWidget,
     );
@@ -909,6 +879,10 @@ void main() {
     await tester.tap(find.byKey(const Key('planner-next-day')));
     await tester.pumpAndSettle();
     expect(
+      find.byKey(const ValueKey('planner-unscheduled-undated')),
+      findsNothing,
+    );
+    expect(
       find.byKey(const ValueKey('planner-unscheduled-today')),
       findsNothing,
     );
@@ -918,8 +892,40 @@ void main() {
     );
     expect(api.writes, isEmpty);
   });
+  testWidgets('tapping an all-day entry edits it without assigning time', (
+    tester,
+  ) async {
+    final today = plannerDate(plannerNow());
+    final api = _Api()
+      ..rows.add({
+        'id': 'entry',
+        'title': 'Мероприятие',
+        'plannedDate': plannerDayString(today),
+      });
+    await _show(tester, api);
+    expect(find.byKey(const ValueKey('planner-item-menu-entry')), findsNothing);
+    final card = tester.getRect(
+      find.byKey(const ValueKey('planner-unscheduled-entry')),
+    );
+    await tester.tapAt(card.centerRight - const Offset(4, 0));
+    await tester.pumpAndSettle();
+    final title = find.byKey(const Key('planner-editor-title'));
+    expect(title, findsOneWidget);
+    await tester.enterText(title, 'Новое название');
+    await _saveEditor(tester);
+    expect(api.rows.single['title'], 'Новое название');
+    expect(api.writes.last.data['hasTime'], isFalse);
+    expect(
+      find.byKey(const ValueKey('planner-unscheduled-entry')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byTooltip('Отметить в ежедневнике'));
+    await tester.pumpAndSettle();
+    expect(api.rows.single['completed'], isTrue);
+    expect(title, findsNothing);
+  });
   testWidgets(
-    'tapping an untimed entry selects time and confirmation moves it to the agenda and back',
+    'assigning time in the editor moves the entry to the agenda and back',
     (tester) async {
       final today = plannerDate(plannerNow());
       final api = _Api()
@@ -931,10 +937,16 @@ void main() {
       await _show(tester, api);
       await tester.tap(find.byKey(const ValueKey('planner-unscheduled-entry')));
       await tester.pumpAndSettle();
-      expect(find.byType(TimePickerDialog), findsOneWidget);
-      Navigator.of(
-        tester.element(find.byType(TimePickerDialog)),
-      ).pop(const TimeOfDay(hour: 14, minute: 30));
+      await tester.tap(find.byKey(const ValueKey('planner-mode-timed')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('planner-editor-time')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoDatePicker), findsOneWidget);
+      tester
+          .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
+          .onDateTimeChanged(DateTime(2000, 1, 1, 14, 30));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('planner-time-done')));
       await tester.pumpAndSettle();
       expect(api.writes, isEmpty);
       await _saveEditor(tester);
@@ -979,9 +991,7 @@ void main() {
           'plannedDate': plannerDayString(today),
         });
       await _show(tester, api);
-      await tester.tap(find.byKey(const ValueKey('planner-item-menu-entry')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Изменить день и запись'));
+      await tester.tap(find.byKey(const ValueKey('planner-unscheduled-entry')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('planner-editor-date')));
       await tester.pumpAndSettle();
@@ -1048,7 +1058,15 @@ void main() {
     await _show(tester, api);
     await tester.tap(find.byKey(const ValueKey('planner-unscheduled-entry')));
     await tester.pumpAndSettle();
-    Navigator.of(tester.element(find.byType(TimePickerDialog))).pop();
+    await tester.tap(find.byKey(const ValueKey('planner-mode-timed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('planner-editor-time')));
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.byType(CupertinoDatePicker))).pop();
+    await tester.pumpAndSettle();
+    Navigator.of(
+      tester.element(find.byKey(const Key('planner-editor-save'))),
+    ).pop();
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('planner-unscheduled-entry')),

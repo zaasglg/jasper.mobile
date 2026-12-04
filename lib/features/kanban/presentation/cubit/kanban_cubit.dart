@@ -30,9 +30,12 @@ class KanbanCubit extends Cubit<KanbanState> {
     authSession.addListener(_onSessionChanged);
   }
 
+  final _uncertainCreations = <String>{};
+  final _creating = <String>{};
   bool _sessionInvalidated = false;
   void _onSessionChanged() {
     _sessionInvalidated = true;
+    _uncertainCreations.clear();
     _loadRevision++;
     _cache.clear();
     _repository.cancelPendingLoads();
@@ -579,6 +582,24 @@ class KanbanCubit extends Cubit<KanbanState> {
     final projectId = state.projectId;
     final revision = _projectRevision;
     final epicIds = state.epicFilterIds.toList(growable: false);
+    final epics = [...epicIds]..sort();
+    final key = [
+      projectId,
+      status,
+      title.trim(),
+      priority,
+      ...epics,
+    ].map((s) => '${s.length}:$s').join();
+    if (_sessionInvalidated || isClosed || _creating.contains(key)) {
+      return false;
+    }
+    if (_uncertainCreations.contains(key)) {
+      _actionError(
+        'Результат предыдущего создания неизвестен. Проверьте список задач. Повторная отправка заблокирована, чтобы не создать дубликат.',
+      );
+      return false;
+    }
+    _creating.add(key);
     try {
       final task = await _repository.createTask(
         projectId: projectId,
@@ -600,7 +621,17 @@ class KanbanCubit extends Cubit<KanbanState> {
       emit(state.copyWith(tasks: tasks));
       return true;
     } catch (error) {
+      if (error is TaskCreationUncertainException) {
+        _uncertainCreations.add(key);
+        if (!isClosed &&
+            !_sessionInvalidated &&
+            revision == _projectRevision &&
+            state.projectId == projectId) {
+          await load(projectId, refresh: true);
+        }
+      }
       if (!isClosed &&
+          !_sessionInvalidated &&
           revision == _projectRevision &&
           state.projectId == projectId) {
         _actionError(
@@ -610,6 +641,8 @@ class KanbanCubit extends Cubit<KanbanState> {
         );
       }
       return false;
+    } finally {
+      _creating.remove(key);
     }
   }
 

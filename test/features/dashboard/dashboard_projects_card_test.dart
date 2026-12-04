@@ -33,7 +33,12 @@ void main() {
         ),
       ),
       taskRepository: const _TaskRepository(<ProjectTaskModel>[
-        ProjectTaskModel(id: 'task-1', projectId: 'project-3', status: 'DONE'),
+        ProjectTaskModel(
+          id: 'task-1',
+          projectId: 'project-3',
+          status: 'DONE',
+          progress: 100,
+        ),
         ProjectTaskModel(
           id: 'task-2',
           projectId: 'project-3',

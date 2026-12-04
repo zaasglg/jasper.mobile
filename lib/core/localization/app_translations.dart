@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 /// Uses the website's normalized FNV-1a keys and unchanged dictionaries.
 abstract final class AppTranslations {
   static Map<String, String> _ru = {}, _kk = {}, _mobile = {};
+  static final _workspaceTerm = RegExp(r'\bworkspace\b');
   static final _aliases = <String, String>{};
   static Future<void>? _loading;
   static String normalize(String text) =>
@@ -52,7 +53,11 @@ abstract final class AppTranslations {
     final text = normalize(source);
     var output = source;
     if (locale == 'kk' && text.isNotEmpty) {
-      final translated = _kk[key(text)] ?? _aliases[text] ?? _mobile[text];
+      final mobileOverride = _workspaceTerm.hasMatch(text)
+          ? _mobile[text]
+          : null;
+      final translated =
+          mobileOverride ?? _kk[key(text)] ?? _aliases[text] ?? _mobile[text];
       if (translated != null) {
         final leading = RegExp(r'^\s*').firstMatch(source)![0]!;
         final trailing = RegExp(r'\s*$').firstMatch(source)![0]!;

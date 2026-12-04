@@ -124,23 +124,13 @@ void main() {
     },
   );
 
-  test('matches web inside, sibling, root and depth restrictions', () {
+  test('rejects nesting projects while allowing ordering', () {
     final a = project('a');
     final c = project('c', parent: 'b');
     final b = project('b', children: [c]);
-    expect(projectMove(a, b, 'inside'), (
-      workspaceId: 'w',
-      parentId: 'b',
-      anchorId: null,
-      placement: 'append',
-    ));
-    expect(projectMove(a, c, 'before'), (
-      workspaceId: 'w',
-      parentId: 'b',
-      anchorId: 'c',
-      placement: 'before',
-    ));
-    expect(projectMove(c, a, 'after')?.parentId, isNull);
+    expect(projectMove(a, b, 'inside'), isNull);
+    expect(projectMove(a, c, 'before'), isNull);
+    expect(projectMove(c, a, 'after'), isNull);
     expect(projectMove(a, a, 'inside'), isNull);
     expect(projectMove(b, a, 'inside'), isNull);
     expect(projectMove(a, c, 'inside'), isNull);
@@ -219,7 +209,7 @@ void main() {
       await cubit.loadForWorkspace('w');
       final before = cubit.state.projects;
       repository.pending = Completer<void>();
-      final move = projectMove(project('a'), project('b'), 'inside')!;
+      final move = projectMove(project('a'), project('b'), 'after')!;
       final pending = cubit.moveProject('a', move);
       expect(cubit.state.isMoving, isTrue);
       expect(await cubit.moveProject('a', move), isNotNull);
@@ -240,30 +230,44 @@ void main() {
     },
   );
 
-  test(
-    'moves a child to root and ignores completion after workspace switch',
-    () async {
-      final repository = Repository();
-      final cubit = ProjectsCubit(repository);
-      addTearDown(cubit.close);
-      await cubit.loadForWorkspace('w');
-      repository.pending = Completer<void>();
-      final pending = cubit.moveProject('c', (
+  test('moves a root and ignores completion after workspace switch', () async {
+    final repository = Repository();
+    final cubit = ProjectsCubit(repository);
+    addTearDown(cubit.close);
+    await cubit.loadForWorkspace('w');
+    repository.pending = Completer<void>();
+    final pending = cubit.moveProject('a', (
+      workspaceId: 'w',
+      parentId: null,
+      anchorId: null,
+      placement: 'append',
+    ));
+    await cubit.loadForWorkspace('other');
+    repository.pending!.complete();
+    expect(await pending, isNull);
+    expect(cubit.state.workspaceId, 'other');
+    expect(cubit.state.projects, isEmpty);
+  });
+
+  test('rejects subproject movement without a repository write', () async {
+    final repository = Repository();
+    final cubit = ProjectsCubit(repository);
+    addTearDown(cubit.close);
+    await cubit.loadForWorkspace('w');
+    expect(
+      await cubit.moveProject('c', (
         workspaceId: 'w',
         parentId: null,
         anchorId: null,
         placement: 'append',
-      ));
-      await cubit.loadForWorkspace('other');
-      repository.pending!.complete();
-      expect(await pending, isNull);
-      expect(cubit.state.workspaceId, 'other');
-      expect(cubit.state.projects, isEmpty);
-    },
-  );
+      )),
+      isNotNull,
+    );
+    expect(repository.moves, isEmpty);
+  });
 
-  for (final zone in ['inside', 'before', 'after']) {
-    testWidgets('long press drops $zone a project', (tester) async {
+  for (final zone in ['before', 'after']) {
+    testWidgets('entering $zone edge reorders the project', (tester) async {
       final repository = Repository();
       final cubit = ProjectsCubit(repository);
       final active = ValueNotifier(false);
@@ -325,18 +329,13 @@ void main() {
         repository.moves.single.$2.parentId,
         zone == 'inside' ? 'b' : null,
       );
-      expect(
-        repository.moves.single.$2.placement,
-        zone == 'inside' ? 'append' : zone,
-      );
+      expect(repository.moves.single.$2.placement, 'after');
       expect(repository.loads, 2);
       expect(active.value, isFalse);
       expect(tester.takeException(), isNull);
     });
   }
-  testWidgets('dragging a child reveals root drop zone and detaches it', (
-    tester,
-  ) async {
+  testWidgets('subprojects cannot be dragged or detached', (tester) async {
     final repository = Repository();
     final cubit = ProjectsCubit(repository);
     final active = ValueNotifier(false);
@@ -352,7 +351,6 @@ void main() {
               active: active,
               child: Column(
                 children: [
-                  const ProjectRootDrop(),
                   Expanded(
                     child: ListView(
                       children: [
@@ -380,14 +378,11 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
-    await gesture.moveTo(
-      tester.getCenter(find.byKey(const Key('project-root-drop'))),
-    );
-    await tester.pump();
+    expect(active.value, isFalse);
+    await gesture.moveBy(const Offset(0, 80));
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(repository.moves.single.$1, 'c');
-    expect(repository.moves.single.$2.parentId, isNull);
+    expect(repository.moves, isEmpty);
     expect(find.byKey(const Key('project-root-drop')), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -460,6 +455,10 @@ void main() {
           tester.getCenter(find.byKey(const ValueKey('tile-a'))),
         );
         await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.getSize(find.byKey(const Key('project-drag-feedback'))),
+          tester.getSize(find.byKey(const ValueKey('tile-a'))),
+        );
         final target = tester.getRect(find.byKey(const ValueKey('tile-b')));
         await gesture.moveTo(Offset(target.center.dx, target.bottom - 5));
         await tester.pump();
@@ -485,7 +484,7 @@ void main() {
       },
     );
   }
-  for (final nest in [false, true]) {
+  for (final nest in [false]) {
     testWidgets(
       'live preview ${nest ? "reparents" : "reorders"} and saves once on release',
       (tester) async {
@@ -547,12 +546,18 @@ void main() {
           tester.getCenter(find.byKey(const ValueKey('tile-a'))),
         );
         await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.getSize(find.byKey(const Key('project-drag-feedback'))),
+          tester.getSize(find.byKey(const ValueKey('tile-a'))),
+        );
         final target = tester.getRect(find.byKey(const ValueKey('tile-b')));
         await gesture.moveTo(
           Offset(target.center.dx, nest ? target.center.dy : target.bottom - 5),
         );
         await tester.pump();
         expect(repository.moves, isEmpty);
+        expect(find.text('Новое место'), findsNothing);
+        expect(find.text('Отпустите здесь'), findsNothing);
         if (nest) {
           expect(preview.projects!.single.id, 'b');
           expect(preview.projects!.single.children.single.id, 'a');

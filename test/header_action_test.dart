@@ -19,7 +19,7 @@ void main() {
           child: Scaffold(
             appBar: AppBar(
               title: const Text(
-                'Очень длинное название рабочего пространства',
+                'Очень длинное название workspace',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

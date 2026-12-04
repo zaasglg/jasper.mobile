@@ -65,12 +65,12 @@ class _TaskScheduleSheetState extends State<TaskScheduleSheet> {
         .firstOrNull;
     _existing = item != null;
     if (item != null) {
-      _date = item.day ?? _date;
+      if (widget.inboxTaskId == null) _date = item.day ?? _date;
       _hasTime = item.scheduledAt != null;
       final scheduled = item.scheduledAt;
       if (scheduled != null) {
         final local = plannerLocal(scheduled);
-        _date = plannerDate(local);
+        if (widget.inboxTaskId == null) _date = plannerDate(local);
         _time = TimeOfDay.fromDateTime(local);
       }
       _duration = item.durationMinutes.clamp(15, 1440);
@@ -179,41 +179,25 @@ class _TaskScheduleSheetState extends State<TaskScheduleSheet> {
                             color: AppColors.accent.withValues(alpha: 0.06),
                             borderRadius: BorderRadius.circular(18),
                           ),
-                          child: Row(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Padding(
-                                padding: EdgeInsets.only(top: 2),
-                                child: Icon(
-                                  LucideIcons.notebookPen,
-                                  size: 20,
+                              Text(
+                                widget.source,
+                                style: GoogleFonts.inter(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
                                   color: AppColors.accent,
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      widget.source,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.accent,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      widget.title,
-                                      maxLines: 3,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: style.copyWith(
-                                        color: colors.onSurface,
-                                        height: 1.4,
-                                      ),
-                                    ),
-                                  ],
+                              const SizedBox(height: 6),
+                              Text(
+                                widget.title,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: style.copyWith(
+                                  color: colors.onSurface,
+                                  height: 1.4,
                                 ),
                               ),
                             ],

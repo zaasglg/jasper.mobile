@@ -75,6 +75,20 @@ void main() {
     },
   );
 
+  test('workspace keeps the same term in Russian and Kazakh UI copy', () {
+    for (final language in ['ru', 'kk']) {
+      expect(AppTranslations.translate('workspace', language), 'workspace');
+    }
+    expect(
+      AppTranslations.translate('Выберите workspace', 'kk'),
+      'workspace-ті таңдаңыз',
+    );
+    expect(
+      AppTranslations.translate('Настройки workspace', 'kk'),
+      'workspace баптаулары',
+    );
+  });
+
   test(
     'server profile overrides device default and saves the chosen locale',
     () async {

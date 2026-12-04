@@ -162,7 +162,17 @@ void main() {
   test(
     'uses web defaults and normalizes legacy layouts without losing unknown preferences',
     () {
-      expect(parseLayout(null).widgets.length, 10);
+      expect(parseLayout(null).widgets.map((slot) => slot.id), [
+        'daily-motivation',
+        'kpi-group',
+        'tasks-summary',
+        'activity',
+        'my-tasks',
+        'mentions',
+        'team',
+        'calendar',
+        'resource',
+      ]);
       final layout = fixture();
       expect(layout.ordered.first.instanceId, 'resource-custom');
       expect(
@@ -272,13 +282,33 @@ void main() {
       await cubit.close();
     },
   );
+  test(
+    'reorder indices match visible available widgets when calendar is unavailable',
+    () async {
+      final cubit = DashboardLayoutCubit(FakeDashboardRepository());
+      addTearDown(cubit.close);
+      await cubit.configure('u', 'w');
+      cubit.enterEdit();
+      List<String> visibleIds() => cubit.state.current!.ordered
+          .where((slot) => slot.visible && slot.definition?.available == true)
+          .map((slot) => slot.instanceId)
+          .toList();
+      final original = visibleIds();
+      expect(original.last, 'resource');
+      cubit.reorder(original.length - 1, 0);
+      expect(visibleIds(), [
+        original.last,
+        ...original.take(original.length - 1),
+      ]);
+    },
+  );
   test('reorder uses the final index in both directions', () async {
     final cubit = DashboardLayoutCubit(FakeDashboardRepository());
     addTearDown(cubit.close);
     await cubit.configure('u', 'w');
     cubit.enterEdit();
     List<String> visibleIds() => cubit.state.current!.ordered
-        .where((slot) => slot.visible && slot.definition != null)
+        .where((slot) => slot.visible && slot.definition?.available == true)
         .map((slot) => slot.instanceId)
         .toList();
     final original = visibleIds();

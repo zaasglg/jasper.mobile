@@ -47,7 +47,7 @@ void main() {
 
   tearDown(() => sl.reset());
 
-  testWidgets('compact theme row opens choices and closes after saving', (
+  testWidgets('inline theme segments persist the selected appearance', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -71,23 +71,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final row = find.byKey(const Key('profile_theme_button'));
-    await tester.ensureVisible(row);
+    final selector = find.byType(ThemeSelector);
+    await tester.ensureVisible(selector);
     await tester.pumpAndSettle();
-    expect(find.text('Как на устройстве'), findsOneWidget);
-    expect(find.byType(ThemeSelector), findsNothing);
-    expect(tester.getSize(row).height, lessThan(100));
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-    expect(find.byType(ThemeSelector), findsOneWidget);
-    expect(tester.getSize(find.byType(ThemeSelector)).height, lessThan(340));
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('../../goldens/profile_theme_selector.png'),
-    );
+    expect(find.text('Системная'), findsOneWidget);
+    expect(selector, findsOneWidget);
+    expect(tester.getSize(selector).height, lessThan(120));
     await tester.tap(find.text('Тёмная'));
     await tester.pumpAndSettle();
-    expect(find.byType(ThemeSelector), findsNothing);
+    expect(find.byType(ThemeSelector), findsOneWidget);
     expect(find.text('Тёмная'), findsOneWidget);
     expect(cubit.state, ThemeMode.dark);
     expect(preferences.getString(ThemeCubit.preferenceKey), 'dark');

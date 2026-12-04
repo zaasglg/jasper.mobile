@@ -98,9 +98,16 @@ void main() {
         find.text('Добавьте виджеты через кнопку редактирования'),
         findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Редактировать виджеты'));
+      await tester.tap(
+        find.byKey(const ValueKey('welcome-Редактировать виджеты')),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Редактирование виджетов'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('welcome-Редактировать виджеты')),
+        findsNothing,
+      );
+      expect(find.text('Приветствую,'), findsNothing);
       await tester.tap(find.text('Добавить виджет'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Скрам'));
@@ -112,15 +119,47 @@ void main() {
         true,
       );
       expect(repo.saved, isEmpty);
-      await tester.tap(find.text('Отмена'));
+      await tester.tap(find.byKey(const Key('dashboard_edit_cancel')));
       await tester.pumpAndSettle();
       expect(cubit.state.layout!.widgets.every((e) => !e.visible), true);
-      await tester.tap(find.byTooltip('Редактировать виджеты'));
+      await tester.tap(
+        find.byKey(const ValueKey('welcome-Редактировать виджеты')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Добавить виджет'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Скрам'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dashboard_edit_add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('KPI-показатели'));
+      await tester.pumpAndSettle();
+      List<String> visibleIds() => cubit.state.current!.ordered
+          .where((slot) => slot.visible && slot.definition != null)
+          .map((slot) => slot.instanceId)
+          .toList();
+      final originalOrder = visibleIds();
+      expect(originalOrder.length, 2);
+      expect(
+        tester.getSize(find.byKey(ValueKey(originalOrder.first))).height,
+        lessThanOrEqualTo(80),
+      );
+      final firstGrip = find.byKey(
+        ValueKey('dashboard_drag_${originalOrder.first}'),
+      );
+      final secondGrip = find.byKey(
+        ValueKey('dashboard_drag_${originalOrder.last}'),
+      );
+      await tester.ensureVisible(secondGrip);
+      await tester.timedDrag(
+        firstGrip,
+        tester.getCenter(secondGrip) -
+            tester.getCenter(firstGrip) +
+            const Offset(0, 30),
+        const Duration(seconds: 1),
+      );
+      await tester.pumpAndSettle();
+      expect(visibleIds(), originalOrder.reversed.toList());
       await tester.tap(find.text('Сохранить'));
       await tester.pumpAndSettle();
       expect(repo.saved.length, 1);
@@ -132,7 +171,18 @@ void main() {
         true,
       );
       expect(find.text('Редактирование виджетов'), findsNothing);
-      await tester.tap(find.byTooltip('Добавить задачу'));
+      final reloaded = DashboardLayoutCubit(repo);
+      await reloaded.configure('u', 'w');
+      expect(reloaded.state.layout, cubit.state.layout);
+      expect(
+        reloaded.state.layout!.ordered
+            .where((slot) => slot.visible && slot.definition != null)
+            .map((slot) => slot.instanceId),
+        originalOrder.reversed.toList(),
+      );
+      await reloaded.close();
+
+      await tester.tap(find.byKey(const ValueKey('welcome-Добавить задачу')));
       await tester.pumpAndSettle();
       expect(find.text('Форма создания задачи'), findsOneWidget);
       expect(requestedWorkspace, 'w');

@@ -4,6 +4,7 @@ import '../cubit/planner_week_order_cubit.dart';
 import 'planner_week_reorderable_tasks.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import 'package:flutter/material.dart';
+import 'package:jospar/core/widgets/app_time_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/models/planner_item_model.dart';
@@ -463,17 +464,10 @@ class _WeekDayCardState extends State<_WeekDayCard>
                       onPressed: !enabled
                           ? null
                           : () async {
-                              final time = await showTimePicker(
-                                context: context,
-                                initialTime:
-                                    _time ??
-                                    const TimeOfDay(hour: 12, minute: 30),
-                                builder: (context, child) => MediaQuery(
-                                  data: MediaQuery.of(
-                                    context,
-                                  ).copyWith(alwaysUse24HourFormat: true),
-                                  child: child!,
-                                ),
+                              final time = await showAppTimePicker(
+                                context,
+                                _time ?? const TimeOfDay(hour: 12, minute: 30),
+                                title: 'Время начала',
                               );
                               if (mounted && time != null) {
                                 setState(() => _time = time);
@@ -515,22 +509,23 @@ class _WeekDayCardState extends State<_WeekDayCard>
                         ),
                         icon: const Icon(Icons.close_rounded, size: 14),
                       ),
-                    TextButton(
+                    IconButton(
                       key: ValueKey('planner-week-submit-$id'),
+                      tooltip: tr(context, 'Добавить задачу'),
                       onPressed: enabled && _input.text.trim().isNotEmpty
                           ? _submit
                           : null,
-                      style: TextButton.styleFrom(
+                      style: IconButton.styleFrom(
                         foregroundColor: AppColors.of(context).accent,
                         minimumSize: const Size(0, 40),
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                       ),
-                      child: _saving
+                      icon: _saving
                           ? const SizedBox.square(
                               dimension: 14,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Text('Enter', style: TextStyle(fontSize: 12)),
+                          : const Icon(Icons.arrow_upward_rounded, size: 18),
                     ),
                   ],
                 );

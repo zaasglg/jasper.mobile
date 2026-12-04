@@ -11,7 +11,7 @@ class ChannelMembersStrings {
   String get title =>
       AppTranslations.translate('Участники канала', kk ? 'kk' : 'ru');
   String get workspaceMembers =>
-      AppTranslations.translate('Участники воркспейса', kk ? 'kk' : 'ru');
+      AppTranslations.translate('Участники workspace', kk ? 'kk' : 'ru');
   String get search =>
       AppTranslations.translate('Поиск по имени или почте', kk ? 'kk' : 'ru');
   String get save => AppTranslations.translate('Сохранить', kk ? 'kk' : 'ru');

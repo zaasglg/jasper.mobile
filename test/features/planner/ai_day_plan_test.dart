@@ -223,7 +223,7 @@ void main() {
     planner.afterAdd = () => scope = false;
     await cubit.confirm();
     expect(planner.calls, ['a']);
-    expect(cubit.state.error, contains('пространство'));
+    expect(cubit.state.error, contains('workspace'));
     expect(cubit.state.entries.first.saved, isTrue);
   });
 

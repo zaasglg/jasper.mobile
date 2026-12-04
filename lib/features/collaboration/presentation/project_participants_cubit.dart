@@ -1,10 +1,11 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../domain/entities/managed_space.dart';
+import '../domain/entities/project_invitation.dart';
 import '../domain/entities/space_member.dart';
-import '../domain/entities/space_kind.dart';
-import '../data/project_participants_repository.dart';
 import '../domain/collaboration_repository.dart';
+import '../domain/project_participants_repository.dart';
+import '../domain/utils/project_participants_utils.dart';
 
 class ProjectParticipantsState extends Equatable {
   const ProjectParticipantsState({
@@ -86,10 +87,7 @@ class ProjectParticipantsCubit extends Cubit<ProjectParticipantsState> {
       ),
     );
     try {
-      final space = await repository.collaboration.getSpace(
-        SpaceKind.project,
-        id,
-      );
+      final space = await repository.space(id);
       final people = await repository.members(id);
       final role = await repository.myRole(id);
       final myId = await repository.myId();

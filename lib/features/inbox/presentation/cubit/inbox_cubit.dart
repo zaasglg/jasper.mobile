@@ -1,15 +1,30 @@
+import '../../domain/entities/inbox_attachment.dart';
+import '../../domain/repositories/inbox_attachments_repository.dart';
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../domain/entities/inbox_task_model.dart';
-import '../../data/repositories/inbox_repository_impl.dart';
+import '../../domain/exceptions/inbox_exception.dart';
 import '../../data/services/inbox_home_widget_service.dart';
+import '../../data/services/inbox_changes.dart';
 import '../../domain/repositories/inbox_repository.dart';
 import 'inbox_state.dart';
 
 class InboxCubit extends Cubit<InboxState> {
-  InboxCubit(this._repository) : super(const InboxState());
+  InboxCubit(this._repository) : super(const InboxState()) {
+    inboxChanges.addListener(_onInboxChanged);
+  }
+
+  void _onInboxChanged() {
+    if (!isClosed && !state.isCreating) unawaited(load());
+  }
+
+  @override
+  Future<void> close() {
+    inboxChanges.removeListener(_onInboxChanged);
+    return super.close();
+  }
 
   final InboxRepository _repository;
   final Set<String> _actionIds = {};
@@ -106,6 +121,65 @@ class InboxCubit extends Cubit<InboxState> {
     }
   }
 
+  void addDraftFiles(List<InboxAttachment> files) {
+    if (!state.isCreating) {
+      emit(state.copyWith(draftFiles: [...state.draftFiles, ...files]));
+    }
+  }
+
+  void removeDraftFile(String id) {
+    if (!state.isCreating) {
+      emit(
+        state.copyWith(
+          draftFiles: state.draftFiles.where((file) => file.id != id).toList(),
+        ),
+      );
+    }
+  }
+
+  Future<String?> updateFiles(
+    String id, {
+    List<InboxAttachment>? add,
+    String? removeId,
+  }) async {
+    if (!_actionIds.add(id)) return 'Изменения задачи уже сохраняются.';
+    try {
+      final repository = _repository;
+      if (repository is! InboxAttachmentsRepository) {
+        return 'Вложения недоступны.';
+      }
+      final task = removeId != null
+          ? await (repository as InboxAttachmentsRepository).removeFile(
+              id,
+              removeId,
+            )
+          : await (repository as InboxAttachmentsRepository).addFiles(
+              id,
+              add ?? [],
+            );
+      _loadRevision++;
+      if (!isClosed) {
+        emit(
+          state.copyWith(
+            tasks: [
+              for (final current in state.tasks)
+                if (current.id == id) task else current,
+            ],
+          ),
+        );
+      }
+      notifyInboxChanges();
+      return null;
+    } catch (error) {
+      return error is InboxException
+          ? error.message
+          : 'Не удалось сохранить вложения.';
+    } finally {
+      _actionIds.remove(id);
+      await _flushReload();
+    }
+  }
+
   Future<bool> create(String title) async {
     final value = title.trim();
     if (value.isEmpty || state.isCreating) return false;
@@ -113,12 +187,30 @@ class InboxCubit extends Cubit<InboxState> {
     _reloadPending = true;
     emit(state.copyWith(isCreating: true, clearCreationError: true));
     try {
-      await _repository.createInbox(title: value);
+      if (state.draftFiles.isEmpty) {
+        await _repository.createInbox(title: value);
+      } else {
+        final repository = _repository;
+        if (repository is! InboxAttachmentsRepository) {
+          throw const InboxException('Вложения недоступны.');
+        }
+        await (repository as InboxAttachmentsRepository).createWithFiles(
+          value,
+          state.draftFiles,
+        );
+      }
+      notifyInboxChanges();
       if (isClosed) return false;
       // A failed refresh must not turn an acknowledged POST into a failed create.
       await _load(duringCreate: true);
       if (isClosed) return true;
-      emit(state.copyWith(isCreating: false, clearCreationError: true));
+      emit(
+        state.copyWith(
+          isCreating: false,
+          clearCreationError: true,
+          draftFiles: const [],
+        ),
+      );
       return true;
     } on InboxException catch (error) {
       if (isClosed) return false;

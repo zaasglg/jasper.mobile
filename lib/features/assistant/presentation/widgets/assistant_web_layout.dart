@@ -149,7 +149,7 @@ class AssistantWebHeader extends StatelessWidget {
                     Expanded(
                       child: Text(
                         workspaceName.isEmpty
-                            ? tr(context, 'Рабочее пространство не выбрано')
+                            ? tr(context, 'workspace не выбрано')
                             : workspaceName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -224,7 +224,7 @@ class AssistantWebWelcome extends StatelessWidget {
       Text(
         hasWorkspace
             ? tr(context, 'Что поручим агенту?')
-            : tr(context, 'Выберите рабочее пространство'),
+            : tr(context, 'Выберите workspace'),
         style: GoogleFonts.inter(
           fontSize: 14,
           fontWeight: FontWeight.w500,
@@ -242,7 +242,7 @@ class AssistantWebWelcome extends StatelessWidget {
               )
             : tr(
                 context,
-                'Выберите пространство в боковом меню — тогда агент сможет работать с его задачами, проектами и сообщениями.',
+                'Выберите workspace в боковом меню — тогда агент сможет работать с его задачами, проектами и сообщениями.',
               ),
         style: TextStyle(
           fontSize: 14,
@@ -266,7 +266,7 @@ class AssistantWebWelcome extends StatelessWidget {
             icon: LucideIcons.search,
             title: 'Найти информацию',
             description: 'Задачи, файлы и сообщения',
-            prompt: 'Помоги найти информацию в рабочем пространстве: ',
+            prompt: 'Помоги найти информацию в workspace: ',
           ),
           (
             icon: LucideIcons.listTodo,
@@ -609,7 +609,7 @@ class AssistantWebComposer extends StatelessWidget {
                 decoration: InputDecoration(
                   hintText: enabled
                       ? tr(context, 'Опишите задачу для агента…')
-                      : tr(context, 'Сначала выберите рабочее пространство'),
+                      : tr(context, 'Сначала выберите workspace'),
                   hintStyle: TextStyle(
                     fontSize: 15,
                     color: AppColors.of(context).muted,

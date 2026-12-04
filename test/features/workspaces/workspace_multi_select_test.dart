@@ -67,9 +67,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Третий'), findsOneWidget);
       expect((cubit.state as WorkspaceLoaded).effectiveSelectedIds, {'a', 'b'});
+      expect(find.text('Выбрано 2'), findsOneWidget);
       expect(find.byIcon(LucideIcons.check), findsNWidgets(2));
       await tester.tap(find.byKey(const Key('workspace-select-all')));
       await tester.pumpAndSettle();
+      expect(find.text('Выбрано 3'), findsOneWidget);
       expect(find.byIcon(LucideIcons.check), findsNWidgets(4));
       await tester.tap(find.text('Первый'));
       await tester.pumpAndSettle();
@@ -81,7 +83,7 @@ void main() {
 
   for (final dark in [false, true]) {
     testWidgets(
-      'redesigned popover renders count, fallback name and actions without overflow, dark: $dark',
+      'redesigned popover renders fallback name and actions without overflow, dark: $dark',
       (tester) async {
         GoogleFonts.config.allowRuntimeFetching = false;
         FlutterSecureStorage.setMockInitialValues({});
@@ -119,10 +121,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('workspace-switcher')));
         await tester.pumpAndSettle();
-        expect(find.text('1/3'), findsOneWidget);
+        expect(find.text('1/3'), findsNothing);
+        expect(find.text('workspace'), findsNothing);
         expect(find.text('Без названия'), findsOneWidget);
         expect(find.text('Создать workspace'), findsOneWidget);
-        expect(find.text('Архивированные'), findsOneWidget);
+        expect(find.text('Архив workspace'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

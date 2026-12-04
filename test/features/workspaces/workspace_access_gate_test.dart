@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:jospar/core/storage/workspace_selection_storage.dart';
 import 'package:jospar/core/theme/app_theme.dart';
-import 'package:jospar/features/workspaces/data/repositories/workspace_repository_impl.dart';
+import 'package:jospar/features/workspaces/domain/exceptions/workspace_exception.dart';
 import 'package:jospar/features/workspaces/domain/entities/create_workspace_request.dart';
 import 'package:jospar/features/workspaces/domain/entities/workspace_model.dart';
 import 'package:jospar/features/workspaces/domain/repositories/workspace_repository.dart';
@@ -91,7 +91,7 @@ void main() {
         await load;
         await tester.pumpAndSettle();
         expect(await storage.read(), isNull);
-        expect(find.text('Создайте первое пространство'), findsOneWidget);
+        expect(find.text('Создайте первое workspace'), findsOneWidget);
         expect(protectedBuilds, 0);
         await tester.ensureVisible(
           find.byKey(const Key('first-workspace-create')),

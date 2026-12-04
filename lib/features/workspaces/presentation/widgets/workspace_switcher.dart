@@ -31,6 +31,7 @@ class WorkspaceSwitcher extends StatelessWidget {
       builder: (context, state) {
         final cubit = context.read<WorkspaceCubit>();
         final loaded = state is WorkspaceLoaded ? state : null;
+        final selectedCount = loaded?.effectiveSelectedIds.length ?? 0;
         final colors = AppColors.of(context);
         final isDark = Theme.of(context).brightness == Brightness.dark;
         return FTheme(
@@ -98,16 +99,12 @@ class WorkspaceSwitcher extends StatelessWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          loaded == null
-                              ? tr(context, 'Рабочие пространства')
-                              : loaded.allSelected ||
-                                    (loaded.areAllSelected &&
-                                        loaded.workspaces.length > 1)
-                              ? tr(context, 'Все воркспейсы')
-                              : loaded.effectiveSelectedIds.length > 1
-                              ? tr(context, 'Рабочие пространства')
-                              : loaded.selected?.name ??
-                                    tr(context, 'Рабочие пространства'),
+                          selectedCount > 1
+                              ? tr(context, 'Выбрано {p0}', {
+                                  'p0': selectedCount,
+                                })
+                              : loaded?.selected?.name ??
+                                    tr(context, 'workspace'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
@@ -161,7 +158,7 @@ class WorkspaceSwitcher extends StatelessWidget {
                 children: [
                   ListTile(
                     title: Text(
-                      tr(context, 'Архивированные'),
+                      tr(context, 'Архив workspace'),
                       style: GoogleFonts.inter(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -275,51 +272,9 @@ class _WorkspacePopoverContent extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        tr(context, 'Рабочие пространства').toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                          color: colors.muted,
-                        ),
-                      ),
-                    ),
-                    if (loaded != null && loaded.workspaces.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.badgeSurface,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${loaded.effectiveSelectedIds.length}/${loaded.workspaces.length}',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: colors.muted,
-                            height: 1.1,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+                  padding: const EdgeInsets.all(6),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -329,27 +284,6 @@ class _WorkspacePopoverContent extends StatelessWidget {
                           key: const Key('workspace-select-all'),
                           label: tr(context, 'Все'),
                           selected: allChecked,
-                          leading: AnimatedContainer(
-                            duration: const Duration(milliseconds: 140),
-                            width: 28,
-                            height: 28,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: allChecked
-                                  ? colors.accent
-                                  : (isDark
-                                        ? colors.badgeSurface
-                                        : const Color(0xFFF1F3F8)),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Icon(
-                              LucideIcons.layoutGrid,
-                              size: 15,
-                              color: allChecked
-                                  ? colors.onAccent
-                                  : colors.muted,
-                            ),
-                          ),
                           onTap: () => unawaited(cubit.selectAll()),
                         ),
                         Padding(
@@ -468,7 +402,7 @@ class _WorkspacePopoverContent extends StatelessWidget {
                     const SizedBox(height: 2),
                     _WorkspaceActionRow(
                       icon: LucideIcons.archive,
-                      label: tr(context, 'Архивированные'),
+                      label: tr(context, 'Архив workspace'),
                       accent: false,
                       onTap: () {
                         controller.hide();
@@ -491,13 +425,13 @@ class _WorkspaceOptionRow extends StatelessWidget {
     super.key,
     required this.label,
     required this.selected,
-    required this.leading,
+    this.leading,
     required this.onTap,
   });
 
   final String label;
   final bool selected;
-  final Widget leading;
+  final Widget? leading;
   final VoidCallback onTap;
 
   @override
@@ -531,8 +465,10 @@ class _WorkspaceOptionRow extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      leading,
-                      const SizedBox(width: 10),
+                      if (leading case final icon?) ...[
+                        icon,
+                        const SizedBox(width: 10),
+                      ],
                       Expanded(
                         child: Text(
                           label,
@@ -547,28 +483,13 @@ class _WorkspaceOptionRow extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 140),
-                        width: 20,
-                        height: 20,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: selected ? colors.accent : Colors.transparent,
-                          borderRadius: BorderRadius.circular(4),
-                          border: selected
-                              ? null
-                              : Border.all(
-                                  color: isDark
-                                      ? const Color(0xFF4B4E5F)
-                                      : const Color(0xFFCBD2E1),
-                                  width: 1.5,
-                                ),
-                        ),
+                      SizedBox.square(
+                        dimension: 20,
                         child: selected
                             ? Icon(
                                 LucideIcons.check,
-                                size: 13,
-                                color: colors.onAccent,
+                                size: 18,
+                                color: colors.accent,
                               )
                             : null,
                       ),
@@ -706,15 +627,6 @@ class _WorkspaceAvatar extends StatefulWidget {
 }
 
 class _WorkspaceAvatarState extends State<_WorkspaceAvatar> {
-  static const _fallbackPalette = <Color>[
-    Color(0xFF6D5FE0),
-    Color(0xFF3B82F6),
-    Color(0xFF10B981),
-    Color(0xFFF59E0B),
-    Color(0xFFEC4899),
-    Color(0xFF06B6D4),
-  ];
-
   Widget? _cachedNetworkLogo;
   String? _cachedLogoKey;
 
@@ -733,7 +645,6 @@ class _WorkspaceAvatarState extends State<_WorkspaceAvatar> {
     final fallback = _InitialWorkspaceBadge(
       workspace: widget.workspace,
       size: widget.size,
-      baseColor: _resolveBaseColor(),
     );
     final logoUrl = widget.workspace?.logoUrl;
     if (logoUrl == null || logoUrl.isEmpty) {
@@ -830,43 +741,16 @@ class _WorkspaceAvatarState extends State<_WorkspaceAvatar> {
     return path.endsWith('.svg') ||
         url.toLowerCase().startsWith('data:image/svg+xml');
   }
-
-  Color _resolveBaseColor() {
-    var hex = widget.workspace?.color?.replaceFirst('#', '').trim();
-    if (hex != null) {
-      if (hex.length == 3) {
-        hex = hex.split('').map((c) => '$c$c').join();
-      }
-      if (hex.length == 6 || hex.length == 8) {
-        final parsed = int.tryParse(hex, radix: 16);
-        if (parsed != null) {
-          return Color(hex.length == 6 ? 0xFF000000 | parsed : parsed);
-        }
-      }
-    }
-    final seed = widget.workspace?.id ?? widget.workspace?.name ?? '';
-    return _fallbackPalette[seed.hashCode.abs() % _fallbackPalette.length];
-  }
 }
 
 class _InitialWorkspaceBadge extends StatelessWidget {
-  const _InitialWorkspaceBadge({
-    required this.workspace,
-    required this.size,
-    required this.baseColor,
-  });
+  const _InitialWorkspaceBadge({required this.workspace, required this.size});
 
   final WorkspaceModel? workspace;
   final double size;
-  final Color baseColor;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final hsl = HSLColor.fromColor(baseColor);
-    final letterColor = isDark
-        ? hsl.withLightness(math.max(hsl.lightness, 0.72)).toColor()
-        : hsl.withLightness(math.min(hsl.lightness, 0.42)).toColor();
     final name = workspace?.name.trim() ?? '';
     final initial = name.isEmpty ? 'W' : name.characters.first.toUpperCase();
 
@@ -875,18 +759,15 @@ class _InitialWorkspaceBadge extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: baseColor.withValues(alpha: isDark ? 0.24 : 0.14),
+        color: AppColors.accent,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: baseColor.withValues(alpha: isDark ? 0.35 : 0.24),
-        ),
       ),
       child: Text(
         initial,
         style: GoogleFonts.inter(
           fontSize: size * 0.46,
           fontWeight: FontWeight.w700,
-          color: letterColor,
+          color: Colors.white,
           height: 1,
         ),
       ),

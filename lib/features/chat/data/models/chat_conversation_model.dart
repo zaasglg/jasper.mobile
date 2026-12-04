@@ -8,6 +8,8 @@ class ChatConversationModel extends Equatable {
     required this.title,
     required this.isChannel,
     this.avatarUrl,
+    this.email,
+    this.username,
     this.imageUrl,
     this.parentId,
     this.isOnline = false,
@@ -23,6 +25,8 @@ class ChatConversationModel extends Equatable {
         title: json['title'] as String? ?? '',
         isChannel: json['isChannel'] == true,
         avatarUrl: json['avatarUrl'] as String?,
+        email: _contactValue(json['email']),
+        username: _contactValue(json['username']),
         imageUrl: json['imageUrl'] as String?,
         parentId: json['parentId'] as String?,
         isOnline: json['isOnline'] == true,
@@ -66,6 +70,8 @@ class ChatConversationModel extends Equatable {
       hasThread: thread != null,
       lastMessage: previewFromThread(thread, currentUserId: currentUserId),
       avatarUrl: _string(json, const ['avatarUrl', 'avatar_url', 'avatar']),
+      email: _contactValue(json['email']),
+      username: _contactValue(json['username']),
       isOnline: json['online'] == true || json['isOnline'] == true,
       unreadCount: _integer(thread ?? json, const [
         'unreadCount',
@@ -96,6 +102,8 @@ class ChatConversationModel extends Equatable {
   final String title;
   final bool isChannel;
   final String? avatarUrl;
+  final String? email;
+  final String? username;
   final String? imageUrl;
   final String? parentId;
   final bool isOnline;
@@ -119,6 +127,8 @@ class ChatConversationModel extends Equatable {
     'title': title,
     'isChannel': isChannel,
     'avatarUrl': avatarUrl,
+    'email': email,
+    'username': username,
     'imageUrl': imageUrl,
     'parentId': parentId,
     'isOnline': isOnline,
@@ -131,6 +141,8 @@ class ChatConversationModel extends Equatable {
   ChatConversationModel copyWith({
     String? threadId,
     int? unreadCount,
+    Object? email = _unchanged,
+    Object? username = _unchanged,
     Object? imageUrl = _unchanged,
     Object? lastMessage = _unchanged,
   }) {
@@ -140,6 +152,10 @@ class ChatConversationModel extends Equatable {
       title: title,
       isChannel: isChannel,
       avatarUrl: avatarUrl,
+      email: identical(email, _unchanged) ? this.email : email as String?,
+      username: identical(username, _unchanged)
+          ? this.username
+          : username as String?,
       imageUrl: identical(imageUrl, _unchanged)
           ? this.imageUrl
           : imageUrl as String?,
@@ -152,6 +168,9 @@ class ChatConversationModel extends Equatable {
           : lastMessage as ChatMessagePreviewModel?,
     );
   }
+
+  static String? _contactValue(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value.trim() : null;
 
   static String? _string(Map<String, dynamic> json, List<String> keys) {
     for (final key in keys) {
@@ -180,6 +199,8 @@ class ChatConversationModel extends Equatable {
     title,
     isChannel,
     avatarUrl,
+    email,
+    username,
     imageUrl,
     parentId,
     isOnline,

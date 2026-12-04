@@ -15,9 +15,23 @@ class ForwardMessageSheet extends StatefulWidget {
     super.key,
     required this.cubit,
     required this.message,
-  });
-  final ConversationCubit cubit;
-  final ChatMessageModel message;
+  }) : loadTargets = null,
+       onSend = null,
+       title = 'Переслать сообщение';
+
+  const ForwardMessageSheet.share({
+    super.key,
+    required this.loadTargets,
+    required this.onSend,
+  }) : cubit = null,
+       message = null,
+       title = 'Поделиться задачей';
+
+  final ConversationCubit? cubit;
+  final ChatMessageModel? message;
+  final Future<List<ChatConversationModel>> Function()? loadTargets;
+  final Future<bool> Function(ChatConversationModel)? onSend;
+  final String title;
 
   @override
   State<ForwardMessageSheet> createState() => _ForwardMessageSheetState();
@@ -31,8 +45,11 @@ class _ForwardMessageSheetState extends State<ForwardMessageSheet> {
   @override
   void initState() {
     super.initState();
-    _targets = widget.cubit.forwardTargets();
+    _targets = _loadTargets();
   }
+
+  Future<List<ChatConversationModel>> _loadTargets() =>
+      widget.loadTargets?.call() ?? widget.cubit!.forwardTargets();
 
   Future<void> _send(ChatConversationModel target) async {
     if (_sending != null) return;
@@ -40,7 +57,14 @@ class _ForwardMessageSheetState extends State<ForwardMessageSheet> {
       _sending = target.id;
       _error = null;
     });
-    final success = await widget.cubit.forward(widget.message, target);
+    var success = false;
+    try {
+      success =
+          await (widget.onSend?.call(target) ??
+              widget.cubit!.forward(widget.message!, target));
+    } catch (_) {
+      success = false;
+    }
     if (!mounted) return;
     if (success) {
       Navigator.pop(context);
@@ -48,7 +72,7 @@ class _ForwardMessageSheetState extends State<ForwardMessageSheet> {
       setState(() {
         _sending = null;
         _error =
-            widget.cubit.state.error ??
+            widget.cubit?.state.error ??
             (MessengerListStrings.of(context).kk
                 ? 'Хабарламаны жіберу мүмкін болмады'
                 : 'Не удалось переслать сообщение');
@@ -79,7 +103,7 @@ class _ForwardMessageSheetState extends State<ForwardMessageSheet> {
                     children: [
                       Expanded(
                         child: Text(
-                          tr(context, 'Переслать сообщение'),
+                          tr(context, widget.title),
                           style: Theme.of(context).textTheme.titleLarge
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
@@ -115,9 +139,8 @@ class _ForwardMessageSheetState extends State<ForwardMessageSheet> {
                       if (snapshot.hasError) {
                         return Center(
                           child: TextButton(
-                            onPressed: () => setState(
-                              () => _targets = widget.cubit.forwardTargets(),
-                            ),
+                            onPressed: () =>
+                                setState(() => _targets = _loadTargets()),
                             child: Text(
                               tr(context, 'Повторить загрузку чатов'),
                             ),

@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../domain/exceptions/profile_exception.dart';
 import '../../domain/repositories/profile_repository.dart';
 import '../../domain/entities/user_profile.dart';
 import '../models/user_profile_dto.dart';
@@ -103,11 +104,3 @@ class ProfileRepositoryImpl
   }
 }
 
-class ProfileException implements Exception {
-  const ProfileException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}

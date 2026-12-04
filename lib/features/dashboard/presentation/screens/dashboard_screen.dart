@@ -28,7 +28,6 @@ import '../../../projects/presentation/cubit/projects_state.dart';
 import '../../../tasks/presentation/cubit/my_tasks_cubit.dart';
 import '../../../inbox/presentation/cubit/inbox_cubit.dart';
 import '../widgets/dashboard_app_bar.dart';
-import '../widgets/dashboard_inbox_composer.dart';
 import '../widgets/dashboard_welcome_header.dart';
 import '../../../tasks/presentation/widgets/my_tasks_widget.dart';
 
@@ -199,56 +198,58 @@ class _DashboardView extends StatelessWidget {
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                BlocBuilder<ProfileCubit, ProfileState>(
-                  buildWhen: (previous, current) => current is ProfileLoaded,
-                  builder: (context, profile) => DashboardWelcomeHeader(
-                    onEdit:
-                        state.layout == null ||
-                            state.loading ||
-                            state.editing ||
-                            state.saving ||
-                            state.readOnly
-                        ? null
-                        : cubit.enterEdit,
-                    onCreate: state.saving
-                        ? null
-                        : () async {
-                            final uri = Uri(
-                              path: '/tasks/new',
-                              queryParameters: state.workspaceId.isEmpty
-                                  ? null
-                                  : {'workspaceId': state.workspaceId},
-                            );
-                            final created = await context
-                                .push<TaskCreationResult>(uri.toString());
-                            if (!context.mounted || created == null) return;
-                            cubit.refreshContent();
-                            context.read<MyTasksCubit>().refresh();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              appSnackBar(
-                                context: context,
-                                tone: created.orderWarning
-                                    ? AppSnackBarTone.info
-                                    : AppSnackBarTone.success,
-                                content: Text(
-                                  created.orderWarning
-                                      ? tr(
-                                          context,
-                                          'Задача создана. Не удалось обновить её порядок в колонке',
-                                        )
-                                      : tr(context, 'Задача создана'),
+                if (!state.editing)
+                  BlocBuilder<ProfileCubit, ProfileState>(
+                    buildWhen: (previous, current) => current is ProfileLoaded,
+                    builder: (context, profile) => DashboardWelcomeHeader(
+                      onEdit:
+                          state.layout == null ||
+                              state.loading ||
+                              state.editing ||
+                              state.saving ||
+                              state.readOnly
+                          ? null
+                          : cubit.enterEdit,
+                      onCreate: state.saving
+                          ? null
+                          : () async {
+                              final uri = Uri(
+                                path: '/tasks/new',
+                                queryParameters: state.workspaceId.isEmpty
+                                    ? null
+                                    : {'workspaceId': state.workspaceId},
+                              );
+                              final created = await context
+                                  .push<TaskCreationResult>(uri.toString());
+                              if (!context.mounted || created == null) return;
+                              cubit.refreshContent();
+                              context.read<MyTasksCubit>().refresh();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                appSnackBar(
+                                  context: context,
+                                  tone: created.orderWarning
+                                      ? AppSnackBarTone.info
+                                      : AppSnackBarTone.success,
+                                  content: Text(
+                                    created.orderWarning
+                                        ? tr(
+                                            context,
+                                            'Задача создана. Не удалось обновить её порядок в колонке',
+                                          )
+                                        : tr(context, 'Задача создана'),
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
-                    name:
-                        profile is ProfileLoaded &&
-                            profile.profile.name.isNotEmpty
-                        ? profile.profile.name
-                        : 'Пользователь',
+                              );
+                            },
+                      name:
+                          profile is ProfileLoaded &&
+                              profile.profile.name.isNotEmpty
+                          ? profile.profile.name
+                          : 'Пользователь',
+                    ),
                   ),
-                ),
-                if (state.workspaceId.isNotEmpty &&
+                if (!state.editing &&
+                    state.workspaceId.isNotEmpty &&
                     sl.isRegistered<DailyQuoteRepository>())
                   DashboardDailyQuote(
                     key: ValueKey('quote-${state.userId}-${state.workspaceId}'),
@@ -302,6 +303,7 @@ class _DashboardView extends StatelessWidget {
                         ? ReorderableListView.builder(
                             padding: EdgeInsets.fromLTRB(16, 8, 16, 28),
                             buildDefaultDragHandles: false,
+                            proxyDecorator: (child, index, animation) => child,
                             onReorderItem: cubit.reorder,
                             itemCount: slots.length,
                             footer: slots.isEmpty
@@ -314,12 +316,29 @@ class _DashboardView extends StatelessWidget {
                                 : null,
                             itemBuilder: (context, index) => Padding(
                               key: ValueKey(slots[index].instanceId),
-                              padding: const EdgeInsets.only(bottom: 14),
+                              padding: const EdgeInsets.only(bottom: 8),
                               child: Material(
-                                color: AppColors.of(context).canvas,
-                                borderRadius: BorderRadius.circular(16),
+                                color:
+                                    Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? const Color(0xFF242428)
+                                    : const Color(0xFFF6F6F7),
+                                surfaceTintColor: Colors.transparent,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(
+                                    color:
+                                        Theme.of(context).brightness ==
+                                            Brightness.dark
+                                        ? const Color(0xFF353539)
+                                        : const Color(0xFFEAEAEC),
+                                  ),
+                                ),
                                 child: Padding(
-                                  padding: const EdgeInsets.all(8),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 4,
+                                  ),
                                   child: Column(
                                     children: [
                                       DashboardEditActions(
@@ -348,14 +367,8 @@ class _DashboardView extends StatelessWidget {
                             },
                             child: ListView.builder(
                               padding: EdgeInsets.only(top: 18, bottom: 28),
-                              itemCount: slots.isEmpty ? 2 : slots.length + 1,
+                              itemCount: slots.isEmpty ? 1 : slots.length,
                               itemBuilder: (context, index) {
-                                if (index == 0) {
-                                  return const Padding(
-                                    padding: EdgeInsets.fromLTRB(16, 0, 16, 20),
-                                    child: DashboardInboxComposer(),
-                                  );
-                                }
                                 if (slots.isEmpty) {
                                   return Padding(
                                     padding: EdgeInsets.all(24),
@@ -368,7 +381,7 @@ class _DashboardView extends StatelessWidget {
                                     ),
                                   );
                                 }
-                                final slot = slots[index - 1];
+                                final slot = slots[index];
                                 return Container(
                                   key: ValueKey(
                                     '${state.userId}:${state.workspaceId}:${slot.instanceId}',
@@ -378,7 +391,7 @@ class _DashboardView extends StatelessWidget {
                                       top: BorderSide(
                                         color: Theme.of(context).dividerColor,
                                       ),
-                                      bottom: index == slots.length
+                                      bottom: index == slots.length - 1
                                           ? BorderSide(
                                               color: Theme.of(
                                                 context,

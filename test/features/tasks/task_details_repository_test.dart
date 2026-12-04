@@ -7,6 +7,42 @@ import 'package:jospar/features/tasks/data/repositories/task_details_repository_
 
 void main() {
   test(
+    'assignee picker includes project-only members and skips invites',
+    () async {
+      final dio = Dio();
+      addTearDown(dio.close);
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            expect(request.path, 'projects/project-1/members');
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  'members': [
+                    {
+                      'userId': 'guest',
+                      'user': {'id': 'guest', 'name': 'Project guest'},
+                    },
+                    {'id': 'flat', 'name': 'Flat member'},
+                  ],
+                  'pendingInvites': [
+                    {'id': 'invite'},
+                  ],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final users = await TaskDetailsRepositoryImpl(
+        dio,
+      ).getAssigneeCandidates('project-1');
+      expect(users.map((user) => user.userId), ['guest', 'flat']);
+      expect(users.first.name, 'Project guest');
+    },
+  );
+  test(
     'changing column patches status without overwriting progress or detail',
     () async {
       final adapter = _TaskDetailsAdapter();

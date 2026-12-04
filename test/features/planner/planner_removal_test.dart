@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:jospar/features/planner/data/repositories/planner_repository_impl.dart';
 import 'package:jospar/features/planner/domain/repositories/planner_repository.dart';
+import 'package:jospar/features/planner/domain/utils/planner_dates.dart';
 import 'package:jospar/features/planner/presentation/cubit/planner_cubit.dart';
 import 'package:jospar/features/planner/presentation/screens/planner_screen.dart';
 
@@ -49,6 +50,7 @@ class _Api implements HttpClientAdapter {
                   'projectId': 'project',
                   'taskId': 'original-task',
                   'scheduledAt': null,
+                  'plannedDate': plannerDayString(plannerNow()),
                   'task': {
                     'id': 'original-task',
                     'projectId': 'project',

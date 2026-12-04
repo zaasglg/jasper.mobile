@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/core/auth/auth_session.dart';
-import 'package:jospar/features/auth/data/repositories/auth_repository_impl.dart';
+import 'package:jospar/features/auth/domain/exceptions/auth_exception.dart';
 import 'package:jospar/features/auth/domain/entities/login_request.dart';
 import 'package:jospar/features/auth/domain/repositories/auth_repository.dart';
 import 'package:jospar/features/auth/presentation/cubit/auth_cubit.dart';

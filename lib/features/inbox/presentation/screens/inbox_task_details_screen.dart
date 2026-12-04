@@ -1,3 +1,4 @@
+import '../widgets/inbox_files_section.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -57,13 +58,6 @@ class InboxTaskDetailsScreen extends StatelessWidget {
                     ),
                   ),
                   if (task != null) InboxTaskMenu(task: task, busy: busy),
-                  IconButton(
-                    tooltip: tr(context, 'Обновить'),
-                    onPressed: state.status == InboxStatus.loading
-                        ? null
-                        : cubit.load,
-                    icon: const Icon(LucideIcons.refreshCw, size: 20),
-                  ),
                 ],
               ),
               if (state.status == InboxStatus.loading)
@@ -217,6 +211,8 @@ class InboxTaskDetailsScreen extends StatelessWidget {
                               );
                             },
                           ),
+                          const SizedBox(height: 24),
+                          if (!task.isLocalOnly) InboxFilesSection(task: task),
                           const SizedBox(height: 24),
                           Text(
                             tr(context, 'Метки'),

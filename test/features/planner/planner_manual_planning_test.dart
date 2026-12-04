@@ -195,46 +195,20 @@ void main() {
     },
   );
 
-  for (final project in [true, false]) {
-    testWidgets(
-      'task sources load only on explicit selection and save after confirmation (project=$project)',
-      (tester) async {
-        final planner = _Planner();
-        final tasks = _ProjectTasks();
-        final profile = _Profile();
-        final inbox = _Inbox();
-        await _show(tester, planner, tasks, profile, inbox);
-        await tester.tap(find.byKey(const Key('planner-add')));
-        await tester.pumpAndSettle();
-        expect(tasks.loads, 0);
-        expect(inbox.loads, 0);
-        await tester.tap(find.text('Из проекта или Инбокса'));
-        await tester.pumpAndSettle();
-        expect(tasks.loads, 1);
-        expect(profile.loads, 1);
-        expect(inbox.loads, 1);
-        expect(find.text(_projectTitle), findsOneWidget);
-        expect(find.text(_inboxTitle), findsOneWidget);
-        expect(planner.writes, 0);
-        await tester.tap(find.text(project ? _projectTitle : _inboxTitle));
-        await tester.pumpAndSettle();
-        expect(planner.writes, 0);
-        await tester.ensureVisible(find.text('Сохранить'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Сохранить'));
-        await tester.pumpAndSettle();
-        expect(planner.writes, 1);
-        expect(planner.items.single.taskId, project ? 'project-task' : null);
-        expect(planner.items.single.inboxTaskId, project ? null : 'inbox-task');
-        expect(
-          find.byKey(const ValueKey('planner-unscheduled-manual-slot')),
-          findsOneWidget,
-        );
-        expect(find.byIcon(Icons.flag_outlined), findsNothing);
-        expect(tasks.loads, 1);
-        expect(inbox.loads, 1);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
+  testWidgets('the planner add form only offers a new entry', (tester) async {
+    final planner = _Planner();
+    final tasks = _ProjectTasks();
+    final profile = _Profile();
+    final inbox = _Inbox();
+    await _show(tester, planner, tasks, profile, inbox);
+    await tester.tap(find.byKey(const Key('planner-add')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Добавить в ежедневник'), findsOneWidget);
+    expect(find.text('Из проекта или Инбокса'), findsNothing);
+    expect(find.text('Введите название'), findsOneWidget);
+    expect(tasks.loads, 0);
+    expect(profile.loads, 0);
+    expect(inbox.loads, 0);
+  });
 }

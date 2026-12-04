@@ -115,6 +115,7 @@ class _TaskCreationScreenState extends State<TaskCreationScreen> {
 
   Future<void> _members() async {
     final workspace = cubit.state.draft.workspaceId;
+    final project = cubit.state.draft.projectId;
     final values = await _choose(
       'Участники',
       cubit.state.options.members.map((e) => (e.userId, e.name)).toList(),
@@ -122,7 +123,8 @@ class _TaskCreationScreenState extends State<TaskCreationScreen> {
     );
     if (mounted &&
         values != null &&
-        cubit.state.draft.workspaceId == workspace) {
+        cubit.state.draft.workspaceId == workspace &&
+        cubit.state.draft.projectId == project) {
       cubit.change(cubit.state.draft.copyWith(assigneeIds: values.toList()));
     }
   }
@@ -301,7 +303,7 @@ class _TaskCreationScreenState extends State<TaskCreationScreen> {
                             ),
                           ),
                         _field(
-                          'Воркспейс',
+                          'workspace',
                           DropdownButtonFormField<String>(
                             key: ValueKey(
                               'create-task-workspace-${draft.workspaceId}',
@@ -588,8 +590,8 @@ class _TaskCreationScreenState extends State<TaskCreationScreen> {
                             icon: LucideIcons.users,
                             onTap:
                                 busy ||
-                                    state.loadingProjects ||
-                                    draft.workspaceId.isEmpty
+                                    state.loadingOptions ||
+                                    draft.projectId.isEmpty
                                 ? null
                                 : _members,
                             trailing: Icon(

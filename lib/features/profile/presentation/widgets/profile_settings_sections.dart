@@ -91,7 +91,6 @@ class ProfileSettingsSections extends StatelessWidget {
             key: const Key('settings-siri-help'),
             icon: LucideIcons.sparkles,
             title: 'Вызов через Siri',
-            subtitle: 'Настроить запуск с любого экрана',
             trailing: Icon(
               LucideIcons.chevronRight,
               size: AppIconSizes.standard,
@@ -119,7 +118,7 @@ class ProfileSettingsSections extends StatelessWidget {
       if (workspaceCubit != null) ...[
         const SizedBox(height: 28),
         Text(
-          tr(context, 'Рабочее пространство'),
+          tr(context, 'workspace'),
           style: GoogleFonts.inter(
             fontSize: 13,
             fontWeight: FontWeight.w400,
@@ -139,7 +138,7 @@ class ProfileSettingsSections extends StatelessWidget {
                 key: const Key('settings-workspace'),
                 icon: LucideIcons.settings2,
                 title: 'Настройки workspace',
-                subtitle: selected?.name ?? 'Выберите workspace',
+                subtitle: selected?.name ?? 'workspace не выбрано',
                 trailing: Icon(
                   LucideIcons.chevronRight,
                   size: AppIconSizes.standard,
@@ -170,14 +169,14 @@ class _SettingsRow extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     this.trailing,
     this.onTap,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -211,15 +210,17 @@ class _SettingsRow extends StatelessWidget {
                       color: ProfileSettingsSections._ink(context),
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    tr(context, subtitle),
-                    style: GoogleFonts.inter(
-                      fontSize: 12.5,
-                      height: 1.3,
-                      color: ProfileSettingsSections._muted(context),
+                  if (subtitle case final text?) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      tr(context, text),
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        height: 1.3,
+                        color: ProfileSettingsSections._muted(context),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

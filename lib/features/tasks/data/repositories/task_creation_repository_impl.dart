@@ -70,11 +70,13 @@ class TaskCreationRepositoryImpl implements TaskCreationRepository {
     }.values.toList();
   }
 
-  @override
-  Future<List<TaskAssigneeModel>> members(String workspaceId) async {
+  Future<List<TaskAssigneeModel>> _projectMembers(
+    String workspaceId,
+    String projectId,
+  ) async {
     final rows = _items(
       (await dio.get<dynamic>(
-        'workspaces/${Uri.encodeComponent(workspaceId)}/members',
+        'projects/${Uri.encodeComponent(projectId)}/members',
         options: _options(workspaceId),
       )).data,
     );
@@ -113,7 +115,7 @@ class TaskCreationRepositoryImpl implements TaskCreationRepository {
         queryParameters: {'projectId': projectId},
         options: _options(workspaceId),
       ),
-      members(workspaceId),
+      _projectMembers(workspaceId, projectId),
     ]);
     final tasks = <Map<String, dynamic>>[];
     final seen = <String>{};

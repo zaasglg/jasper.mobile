@@ -202,7 +202,8 @@ void main() {
     await tester.tap(find.byKey(const Key('inbox-add-task')));
     await tester.pumpAndSettle();
     expect(find.text('Подготовить смету'), findsOneWidget);
-    expect(find.text('Не распределена'), findsOneWidget);
+    expect(find.text('Не распределена'), findsNothing);
+    expect(find.text('ИНБОКС'), findsNothing);
   });
 
   testWidgets(

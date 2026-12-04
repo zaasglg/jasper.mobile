@@ -1,5 +1,5 @@
 import 'package:jospar/core/localization/app_translations.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:jospar/core/widgets/app_time_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -100,95 +100,9 @@ class PlannerTimeField extends StatelessWidget {
 Future<TimeOfDay?> showPlannerTimePicker(
   BuildContext context,
   TimeOfDay initial,
-) {
-  var draft = initial;
-  final colors = Theme.of(context).colorScheme;
-  final brightness = Theme.of(context).brightness;
-  return showCupertinoModalPopup<TimeOfDay>(
-    context: context,
-    builder: (sheetContext) => ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      child: Container(
-        height: (MediaQuery.sizeOf(sheetContext).height * .48).clamp(
-          250.0,
-          360.0,
-        ),
-        color: colors.surface,
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-                child: Row(
-                  children: [
-                    CupertinoButton(
-                      onPressed: () => Navigator.pop(sheetContext),
-                      child: Text(
-                        tr(context, 'Отмена'),
-                        style: TextStyle(color: AppColors.accent),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        tr(context, 'Время начала'),
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: colors.onSurface,
-                        ),
-                      ),
-                    ),
-                    CupertinoButton(
-                      key: const Key('planner-time-done'),
-                      onPressed: () => Navigator.pop(sheetContext, draft),
-                      child: Text(
-                        tr(context, 'Готово'),
-                        style: TextStyle(
-                          color: AppColors.accent,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(
-                height: 1,
-                color: colors.outlineVariant.withValues(alpha: .5),
-              ),
-              Expanded(
-                child: CupertinoTheme(
-                  data: CupertinoThemeData(
-                    brightness: brightness,
-                    primaryColor: AppColors.accent,
-                    textTheme: CupertinoTextThemeData(
-                      dateTimePickerTextStyle: GoogleFonts.inter(
-                        fontSize: 22,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ),
-                  child: CupertinoDatePicker(
-                    mode: CupertinoDatePickerMode.time,
-                    use24hFormat: true,
-                    initialDateTime: DateTime(
-                      2000,
-                      1,
-                      1,
-                      initial.hour,
-                      initial.minute,
-                    ),
-                    onDateTimeChanged: (date) =>
-                        draft = TimeOfDay.fromDateTime(date),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
+) => showAppTimePicker(
+  context,
+  initial,
+  title: 'Время начала',
+  doneKey: const Key('planner-time-done'),
+);

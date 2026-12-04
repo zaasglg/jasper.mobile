@@ -65,9 +65,15 @@ class _Api {
             }
             await readGate?.future;
             h.resolve(Response(requestOptions: r, data: snapshot));
-          } else if (r.path.startsWith('workspaces/') &&
-              r.path.endsWith('/members')) {
+          } else if (r.path == 'users/messenger-candidates') {
             h.resolve(Response(requestOptions: r, data: workspacePeople));
+          } else if (r.path == 'workspaces/workspace/members') {
+            h.reject(
+              DioException(
+                requestOptions: r,
+                response: Response(requestOptions: r, statusCode: 403),
+              ),
+            );
           } else if (r.method == 'PUT' && r.path.endsWith('/members')) {
             if (status != 200) {
               h.reject(
@@ -140,6 +146,7 @@ class _Api {
   };
   final workspacePeople = <Map<String, dynamic>>[
     {'id': 'member', 'name': 'Участник'},
+    {'id': 'inactive', 'isActive': false},
     {'id': 'new', 'name': 'Новый коллега', 'email': 'new@example.test'},
   ];
   List<String>? selectedMembers;
@@ -685,7 +692,8 @@ void main() {
       final candidates = await repo.workspaceChannelCandidates();
       expect(candidates.map((e) => e.userId), ['member', 'new']);
       expect(candidates.last.avatarUrl, api.workspacePeople.last['avatarUrl']);
-      expect(api.requests.single.uri.path, '/api/workspaces/workspace/members');
+      expect(api.requests.single.uri.path, '/api/users/messenger-candidates');
+      expect(api.requests.single.queryParameters, {'workspaceId': 'workspace'});
       expect(api.requests.single.headers['Authorization'], 'Bearer test-token');
     },
   );

@@ -229,7 +229,7 @@ class AssistantCubit extends Cubit<AssistantState> {
         emit(
           const AssistantState(
             status: AssistantStatus.failure,
-            error: 'Сначала создайте рабочее пространство.',
+            error: 'Сначала создайте workspace.',
           ),
         );
         return;
@@ -285,7 +285,7 @@ class AssistantCubit extends Cubit<AssistantState> {
         emit(
           const AssistantState(
             status: AssistantStatus.failure,
-            error: 'Не удалось загрузить рабочее пространство.',
+            error: 'Не удалось загрузить workspace.',
           ),
         );
       }

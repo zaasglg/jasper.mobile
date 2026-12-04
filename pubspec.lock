@@ -819,6 +819,14 @@ packages:
       relative: true
     source: path
     version: "0.0.2"
+  liquid_glass_ios_widgets:
+    dependency: "direct main"
+    description:
+      name: liquid_glass_ios_widgets
+      sha256: ca1c0503026a24685c047775e8612b6e22a4469cf20ba60323551620bd889637
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.6.0"
   livekit_client:
     dependency: "direct main"
     description:

@@ -408,7 +408,7 @@ class _WorkspaceField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        _FieldLabel(label: tr(context, 'Рабочее пространство')),
+        _FieldLabel(label: tr(context, 'workspace')),
         const SizedBox(height: 7),
         DropdownButtonFormField<WorkspaceModel>(
           key: const Key('project_workspace_dropdown'),

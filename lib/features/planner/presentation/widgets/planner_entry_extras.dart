@@ -4,11 +4,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/app_ui_tokens.dart';
 import '../../../tasks/data/models/task_detail_model.dart';
 import '../../../tasks/presentation/widgets/task_checklists_editor.dart'
     show ChecklistQuickAdd;
 import '../../data/models/planner_item_model.dart';
-import '../../domain/repositories/task_icon_repository.dart';
 import '../cubit/planner_cubit.dart';
 import 'planner_task_symbol.dart';
 
@@ -26,6 +26,7 @@ class PlannerIconSelector extends StatefulWidget {
 
 class _PlannerIconSelectorState extends State<PlannerIconSelector> {
   bool _open = false;
+  String _search = '';
   String? _error;
   Future<void> _select(String? icon) async {
     final cubit = context.read<PlannerCubit>();
@@ -39,147 +40,179 @@ class _PlannerIconSelectorState extends State<PlannerIconSelector> {
       _error = saved
           ? null
           : cubit.state.actionError ?? 'Не удалось сохранить иконку.';
-      if (saved) _open = false;
+      if (saved) {
+        _open = false;
+        _search = '';
+      }
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final automatic = context.select(
-      (PlannerCubit cubit) =>
-          cubit.state.taskIcons[plannerIconTitle(widget.item.title)],
-    );
-    final name = widget.item.icon ?? automatic ?? 'task';
-    final symbol = plannerTaskSymbol(context, widget.item);
-    return Container(
-      decoration: BoxDecoration(
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: .6)),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              key: const Key('planner-icon-selector'),
-              onTap: widget.enabled
-                  ? () => setState(() => _open = !_open)
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    Icon(symbol.icon, size: 22, color: symbol.color),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            tr(context, 'Иконка'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            plannerIconLabels[name] ?? 'Задача',
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (widget.item.icon == null)
-                      Text(
-                        tr(context, 'Авто'),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    const SizedBox(width: 12),
-                    Icon(
-                      _open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                      size: 18,
-                      color: colors.onSurfaceVariant,
-                    ),
+    final appColors = AppColors.of(context);
+    final isKazakh = Localizations.localeOf(context).languageCode == 'kk';
+    String labelFor(String? key) => isKazakh
+        ? plannerIconLabelsKk[key] ??
+              tr(context, plannerIconLabels[key] ?? 'Задача')
+        : plannerIconLabels[key] ?? 'Задача';
+    final keyword = _search.trim().toLowerCase();
+    final choices = plannerTaskSymbols.entries
+        .where(
+          (entry) => [
+            entry.key,
+            labelFor(entry.key),
+            plannerIconLabels[entry.key]!,
+            plannerIconLabelsKk[entry.key] ?? '',
+          ].any((label) => label.toLowerCase().contains(keyword)),
+        )
+        .toList();
+    final name = widget.item.icon;
+    final symbol = plannerTaskSymbol(widget.item);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          color: appColors.subtleSurface,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const Key('planner-icon-selector'),
+            onTap: widget.enabled
+                ? () => setState(() {
+                    _open = !_open;
+                    _search = '';
+                  })
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (symbol != null) ...[
+                    Icon(symbol.icon, size: 18, color: symbol.color),
+                    const SizedBox(width: 8),
                   ],
-                ),
+                  Flexible(
+                    child: Text(
+                      name == null || !plannerIconLabels.containsKey(name)
+                          ? tr(context, 'Без иконки')
+                          : labelFor(name),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: widget.enabled
+                            ? AppColors.accent
+                            : appColors.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    _open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ],
               ),
             ),
           ),
-          if (_open) ...[
-            Divider(
-              height: 1,
-              color: colors.outlineVariant.withValues(alpha: .5),
+        ),
+        if (_open) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextField(
+              key: const Key('planner-icon-search'),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: isKazakh ? 'Белгіше іздеу' : 'Поиск иконки',
+                prefixIcon: const Icon(LucideIcons.search, size: 17),
+                filled: true,
+                fillColor: appColors.subtleSurface,
+                border: const OutlineInputBorder(
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(AppRadius.pill),
+                  ),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: const OutlineInputBorder(
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(AppRadius.pill),
+                  ),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+              onChanged: (value) => setState(() => _search = value),
             ),
+          ),
+          if (choices.isEmpty)
             Padding(
               padding: const EdgeInsets.all(8),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = (constraints.maxWidth / 48).floor().clamp(
-                    3,
-                    5,
-                  );
-                  return Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      for (final entry in plannerTaskSymbols.entries)
-                        SizedBox(
-                          width:
-                              (constraints.maxWidth - (columns - 1) * 4) /
-                              columns,
-                          height: 44,
-                          child: IconButton(
-                            key: ValueKey('planner-icon-${entry.key}'),
-                            tooltip: plannerIconLabels[entry.key],
-                            isSelected: widget.item.icon == entry.key,
-                            style: IconButton.styleFrom(
-                              backgroundColor: widget.item.icon == entry.key
-                                  ? AppColors.accent.withValues(alpha: .1)
-                                  : Colors.transparent,
-                            ),
-                            onPressed: widget.enabled
-                                ? () => _select(entry.key)
-                                : null,
-                            icon: Icon(
-                              entry.value.icon,
-                              color: entry.value.color,
-                              size: 21,
+              child: Text(isKazakh ? 'Белгіше табылмады' : 'Иконки не найдены'),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = (constraints.maxWidth / 48).floor().clamp(3, 7);
+                return ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 140),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        for (final entry in choices)
+                          SizedBox(
+                            width:
+                                (constraints.maxWidth - (columns - 1) * 4) /
+                                columns,
+                            height: 44,
+                            child: IconButton(
+                              key: ValueKey('planner-icon-${entry.key}'),
+                              tooltip: labelFor(entry.key),
+                              isSelected: widget.item.icon == entry.key,
+                              style: IconButton.styleFrom(
+                                shape: const StadiumBorder(),
+                                backgroundColor: widget.item.icon == entry.key
+                                    ? appColors.outgoingMessage
+                                    : appColors.subtleSurface,
+                              ),
+                              onPressed: widget.enabled
+                                  ? () => _select(entry.key)
+                                  : null,
+                              icon: Icon(
+                                entry.value.icon,
+                                color: entry.value.color,
+                                size: 21,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
-                  );
-                },
-              ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
-            TextButton(
-              key: const Key('planner-icon-auto'),
-              onPressed: widget.enabled ? () => _select(null) : null,
-              child: Text(tr(context, 'Подбирать автоматически')),
-            ),
-          ],
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                tr(context, _error!),
-                style: TextStyle(color: colors.error),
-              ),
-            ),
+          ),
+          TextButton.icon(
+            key: const Key('planner-icon-auto'),
+            onPressed: widget.enabled ? () => _select(null) : null,
+            icon: const Icon(LucideIcons.rotateCcw, size: 16),
+            label: Text(tr(context, 'Сбросить иконку')),
+          ),
         ],
-      ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              tr(context, _error!),
+              style: TextStyle(color: colors.error),
+            ),
+          ),
+      ],
     );
   }
 }

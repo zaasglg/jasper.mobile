@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:jospar/core/widgets/app_time_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/localization/app_translations.dart';
@@ -34,7 +35,7 @@ Future<void> showAiDayPlan(BuildContext context) async {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      useRootNavigator: true,
+      useRootNavigator: false,
       isDismissible: false,
       enableDrag: false,
       backgroundColor: AppColors.of(context).canvas,
@@ -60,12 +61,13 @@ class _AiDayPlanSheetState extends State<AiDayPlanSheet> {
   }
 
   Future<void> _time(AiDayPlanEntry entry) async {
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
+    final time = await showAppTimePicker(
+      context,
+      TimeOfDay(
         hour: (entry.startMinute ?? 540) ~/ 60,
         minute: (entry.startMinute ?? 540) % 60,
       ),
+      title: 'Время начала',
     );
     if (!mounted || time == null) return;
     context.read<AiDayPlanCubit>().edit(

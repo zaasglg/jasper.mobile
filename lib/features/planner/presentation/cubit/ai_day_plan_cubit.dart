@@ -45,7 +45,7 @@ class AiDayPlanCubit extends Cubit<AiDayPlanState> {
   Future<void> _check() async {
     if (isClosed || !await scopeIsCurrent()) {
       throw const AiDayPlanException(
-        'Аккаунт или рабочее пространство изменились. Откройте план заново.',
+        'Аккаунт или workspace изменились. Откройте план заново.',
       );
     }
     if (!samePlannerDay(day, _now())) {

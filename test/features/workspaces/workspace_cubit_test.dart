@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/core/storage/workspace_selection_storage.dart';
 import 'package:jospar/features/workspaces/domain/entities/create_workspace_request.dart';
 import 'package:jospar/features/workspaces/domain/entities/workspace_model.dart';
-import 'package:jospar/features/workspaces/data/repositories/workspace_repository_impl.dart';
+import 'package:jospar/features/workspaces/domain/exceptions/workspace_exception.dart';
 import 'package:jospar/features/workspaces/domain/repositories/workspace_repository.dart';
 import 'package:jospar/features/workspaces/presentation/cubit/workspace_cubit.dart';
 import 'package:jospar/features/workspaces/presentation/cubit/workspace_state.dart';

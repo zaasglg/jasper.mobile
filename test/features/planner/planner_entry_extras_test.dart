@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart'
+    show CupertinoPicker, CupertinoTextField;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/features/planner/data/models/planner_item_model.dart';
@@ -242,7 +244,9 @@ void main() {
     },
   );
 
-  testWidgets('icon can be chosen and returned to Auto', (tester) async {
+  testWidgets('icon search finds a new symbol and supports reset', (
+    tester,
+  ) async {
     final api = Api();
     final cubit = PlannerCubit(api.repository);
     addTearDown(cubit.close);
@@ -251,16 +255,23 @@ void main() {
     await panel(tester, cubit);
     await tester.tap(find.byKey(const Key('planner-icon-selector')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planner-icon-home')));
+    await tester.enterText(
+      find.byKey(const Key('planner-icon-search')),
+      'Дерекқор',
+    );
     await tester.pumpAndSettle();
-    expect(api.item['icon'], 'home');
-    expect(find.text('Дом'), findsOneWidget);
+    expect(find.byKey(const ValueKey('planner-icon-home')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('planner-icon-database')));
+    await tester.pumpAndSettle();
+    expect(api.item['icon'], 'database');
+    expect(find.text('База данных'), findsOneWidget);
     await tester.tap(find.byKey(const Key('planner-icon-selector')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('planner-icon-auto')));
     await tester.tap(find.byKey(const Key('planner-icon-auto')));
     await tester.pumpAndSettle();
     expect(api.item['icon'], isNull);
-    expect(find.text('Авто'), findsOneWidget);
+    expect(find.text('Без иконки'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -312,7 +323,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('checking an item preserves the surrounding editor widgets', (
+  testWidgets('the editor hides saved checklists and keeps task controls', (
     tester,
   ) async {
     final api = Api();
@@ -341,55 +352,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('planner-open-slot')));
     await tester.pumpAndSettle();
-    final title = tester.widget(find.byKey(const Key('planner-editor-title')));
-    final save = tester.widget(find.byKey(const Key('planner-editor-save')));
-    final complete = tester.widget(
-      find.byKey(const Key('planner-entry-complete')),
-    );
-    final icon = tester.widget(find.byType(PlannerIconSelector));
-    await tester.ensureVisible(find.byKey(const ValueKey('planner-check-one')));
-    await tester.tap(find.byKey(const ValueKey('planner-check-one')));
-    await tester.pumpAndSettle();
-    expect(cubit.state.items.single.checklists.single.completed, 1);
-    expect(
-      identical(
-        tester.widget(find.byKey(const Key('planner-editor-title'))),
-        title,
-      ),
-      isTrue,
-    );
-    expect(
-      identical(
-        tester.widget(find.byKey(const Key('planner-editor-save'))),
-        save,
-      ),
-      isTrue,
-    );
-    expect(
-      identical(
-        tester.widget(find.byKey(const Key('planner-entry-complete'))),
-        complete,
-      ),
-      isTrue,
-    );
-    expect(
-      identical(tester.widget(find.byType(PlannerIconSelector)), icon),
-      isTrue,
-    );
+    expect(find.byType(PlannerChecklistsPanel), findsNothing);
+    expect(find.byType(PlannerIconSelector), findsOneWidget);
+    expect(find.byKey(const Key('planner-editor-save')), findsOneWidget);
+    expect(cubit.state.items.single.checklists.single.completed, 0);
     await tester.ensureVisible(find.byKey(const Key('planner-entry-complete')));
     await tester.tap(find.byKey(const Key('planner-entry-complete')));
     await tester.pumpAndSettle();
     expect(cubit.state.items.single.completed, isTrue);
-    expect(cubit.state.items.single.checklists.single.completed, 1);
-    expect(
-      identical(
-        tester.widget(find.byKey(const Key('planner-editor-title'))),
-        title,
-      ),
-      isTrue,
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
+    expect(cubit.state.items.single.checklists.single.completed, 0);
   });
 
   testWidgets(
@@ -424,7 +395,12 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('planner-entry-reminder')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('За 30 минут').last);
+      final wheel = tester.widget<CupertinoPicker>(
+        find.byType(CupertinoPicker),
+      );
+      wheel.scrollController!.jumpToItem(3);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('planner-entry-reminder-done')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('planner-editor-save')));
       await tester.tap(find.byKey(const Key('planner-editor-save')));
@@ -444,7 +420,9 @@ void main() {
       expect(find.byKey(const Key('planner-entry-save-error')), findsOneWidget);
       expect(
         tester
-            .widget<TextField>(find.byKey(const Key('planner-editor-title')))
+            .widget<CupertinoTextField>(
+              find.byKey(const Key('planner-editor-title')),
+            )
             .controller!
             .text,
         'Черновик после ошибки',

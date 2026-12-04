@@ -86,6 +86,13 @@ class KanbanColumnCopyException extends KanbanException {
   final bool uncertain;
 }
 
+class TaskCreationUncertainException extends KanbanException {
+  const TaskCreationUncertainException()
+    : super(
+        'Не удалось подтвердить создание задачи. Проверьте список перед повтором.',
+      );
+}
+
 class KanbanException implements Exception {
   const KanbanException(this.message, {this.statusCode});
 

@@ -18,8 +18,10 @@ import '../../../../core/theme/app_icon_sizes.dart';
 import '../../../../core/widgets/app_form_surface.dart';
 import '../../../../core/widgets/app_action_menu.dart';
 import 'task_card_actions.dart';
+import 'task_share_sheet.dart';
 import 'task_move_sheet.dart';
-import '../../domain/repositories/task_move_repository.dart';
+import '../screens/task_move_screen.dart';
+import 'project_task_inbox_sheet.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../data/models/card_view_settings.dart';
 import '../../data/storage/card_view_storage.dart';
@@ -149,7 +151,7 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
   void _showCardView() {
     showModalBottomSheet<void>(
       context: context,
-      useRootNavigator: true,
+      useRootNavigator: false,
       useSafeArea: true,
       isScrollControlled: true,
       showDragHandle: true,
@@ -325,6 +327,7 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
   final _archiveTarget = GlobalKey();
   final _moveTarget = GlobalKey();
   final _plannerTarget = GlobalKey();
+  final _shareTarget = GlobalKey();
   final _actionTrayTarget = GlobalKey();
   final _dropActionHover = ValueNotifier<bool>(false);
   ProjectTaskModel? _draggedTask;
@@ -366,6 +369,7 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
       _TaskDropAction.archive: _archiveTarget,
       _TaskDropAction.move: _moveTarget,
       _TaskDropAction.planner: _plannerTarget,
+      _TaskDropAction.share: _shareTarget,
     };
     final bounds = {
       for (final entry in targets.entries) entry.key: ?_bounds(entry.value),
@@ -382,7 +386,9 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
       }
     }
     final currentBounds = bounds[_hoveredAction];
-    final currentExitPadding = _hoveredAction == _TaskDropAction.planner
+    final currentExitPadding =
+        (_hoveredAction == _TaskDropAction.planner ||
+            _hoveredAction == _TaskDropAction.share)
         ? 0.0
         : 36.0;
     if (action == null &&
@@ -396,6 +402,7 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
               .where(
                 (entry) =>
                     entry.key != _TaskDropAction.planner &&
+                    entry.key != _TaskDropAction.share &&
                     entry.value.inflate(24).contains(position),
               )
               .toList()
@@ -625,6 +632,8 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
             unawaited(_showMoveTask(context, current));
           case _TaskDropAction.planner:
             unawaited(showScheduleProjectTask(context, current));
+          case _TaskDropAction.share:
+            unawaited(showTaskShareSheet(context, current));
           case _TaskDropAction.archive:
             unawaited(cubit.archiveTask(current));
         }
@@ -673,6 +682,7 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
       listenWhen: (previous, current) =>
           previous.actionRevision != current.actionRevision,
       listener: (context, state) {
+        if (ModalRoute.of(context)?.isCurrent == false) return;
         final message = state.actionErrorMessage;
         if (message == null) return;
         ScaffoldMessenger.of(context)
@@ -794,6 +804,12 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
                             label: 'В ежедневник',
                             icon: LucideIcons.calendarPlus,
                             active: _hoveredAction == _TaskDropAction.planner,
+                          ),
+                          _TaskDropZone(
+                            key: _shareTarget,
+                            label: 'Поделиться',
+                            icon: LucideIcons.share2,
+                            active: _hoveredAction == _TaskDropAction.share,
                           ),
                         ],
                       ),
@@ -929,37 +945,24 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
   ) async {
     final cubit = context.read<KanbanCubit>();
     final projectId = cubit.state.projectId;
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (_) => BlocProvider.value(
-        value: cubit,
-        child: BlocBuilder<KanbanCubit, KanbanState>(
-          builder: (_, state) => TaskMoveSheet(
-            project: widget.project,
-            state: state,
-            task: task,
-            repository: sl.isRegistered<TaskMoveRepository>()
-                ? sl<TaskMoveRepository>()
-                : null,
-            onMove: (target) async {
-              if (cubit.isClosed || cubit.state.projectId != projectId) {
-                return false;
-              }
-              if (target.projectId == projectId) {
-                return cubit.moveTask(
-                  task,
-                  target.status,
-                  target.position ?? 0,
-                );
-              }
-              return cubit.transferTask(task, target);
-            },
-          ),
-        ),
+    final destination = await context.push<TaskMoveDestination>(
+      '/tasks/move',
+      extra: TaskMoveArguments(
+        project: widget.project,
+        task: task,
+        cubit: cubit,
       ),
     );
+    if (!context.mounted ||
+        cubit.isClosed ||
+        cubit.state.projectId != projectId) {
+      return;
+    }
+    if (destination == TaskMoveDestination.inbox) {
+      await showProjectTaskInboxSheet(context, task);
+    } else if (destination == TaskMoveDestination.planner) {
+      await showScheduleProjectTask(context, task);
+    }
   }
 
   Future<void> _manageColumn(
@@ -1120,7 +1123,7 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
   }
 }
 
-enum _TaskDropAction { archive, move, planner }
+enum _TaskDropAction { archive, move, planner, share }
 
 class _TaskActionTray extends StatelessWidget {
   const _TaskActionTray({super.key, required this.children, this.height = 108});

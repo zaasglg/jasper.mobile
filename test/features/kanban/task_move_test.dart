@@ -1,3 +1,4 @@
+import 'move_test_app.dart';
 import 'package:jospar/features/projects/data/models/project_dto.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
 import 'dart:async';
@@ -62,8 +63,8 @@ class _Api implements HttpClientAdapter {
       case 'workspaces':
         return _json([
           {'id': 'w', 'name': 'Команда'},
-          {'id': 'w2', 'name': 'Личное пространство'},
-          {'id': 'w3', 'name': 'Другое пространство'},
+          {'id': 'w2', 'name': 'Личное workspace'},
+          {'id': 'w3', 'name': 'Другое workspace'},
           {'id': 'old', 'name': 'Архив', 'archivedAt': '2026-01-01'},
         ]);
       case 'projects':
@@ -179,6 +180,7 @@ Future<void> showBoard(
   WidgetTester tester,
   KanbanCubit cubit, {
   double scale = 1,
+  bool dark = false,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -187,8 +189,8 @@ Future<void> showBoard(
   await tester.pumpWidget(
     RepaintBoundary(
       key: _previewKey,
-      child: MaterialApp(
-        theme: AppTheme.light,
+      child: MoveTestApp(
+        theme: dark ? AppTheme.dark : AppTheme.light,
         debugShowCheckedModeBanner: false,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
@@ -381,6 +383,63 @@ void main() {
     expect(taskChanges.value, revision);
   });
 
+  testWidgets(
+    'move page offers Inbox and planner; back cancels without writes',
+    (tester) async {
+      final api = _Api();
+      final result = _setup(api);
+      addTearDown(result.cubit.close);
+      sl.registerSingleton<TaskMoveRepository>(result.repository);
+      await tester.runAsync(() => result.cubit.load('p'));
+      await showBoard(tester, result.cubit);
+      await openMove(tester);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byKey(const Key('task-move-inbox')), findsOneWidget);
+      expect(find.byKey(const Key('task-move-planner')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('task-move-back')));
+      await tester.pumpAndSettle();
+      expect(find.text('Переместить задачу'), findsNothing);
+      expect(api.moves, isEmpty);
+      expect(result.cubit.state.tasks.any((task) => task.id == 'task'), isTrue);
+    },
+  );
+
+  testWidgets('move destinations use dark surfaces and remain readable', (
+    tester,
+  ) async {
+    final result = _setup(_Api());
+    addTearDown(result.cubit.close);
+    await tester.runAsync(() => result.cubit.load('p'));
+    await showBoard(tester, result.cubit, dark: true);
+    await openMove(tester);
+    final row = find.byKey(const ValueKey('move-to-review-p'));
+    await tester.ensureVisible(row);
+    final context = tester.element(row);
+    final material = tester.widget<Material>(
+      find.ancestor(of: row, matching: find.byType(Material)).first,
+    );
+    expect(material.color, AppColors.of(context).subtleSurface);
+    final text = tester.widget<ListTile>(row).title! as Text;
+    final textColor = DefaultTextStyle.of(
+      context,
+    ).style.merge(text.style).color!;
+    final background = material.color!;
+    final light = textColor.computeLuminance();
+    final dark = background.computeLuminance();
+    expect((light + .05) / (dark + .05), greaterThanOrEqualTo(4.5));
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Material>(
+            find.ancestor(of: row, matching: find.byType(Material)).first,
+          )
+          .color,
+      AppColors.accent.withValues(alpha: .06),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   for (final hold in [false, true]) {
     testWidgets(
       'moves through ${hold ? 'hold target' : 'card menu'} only after confirmation',
@@ -394,7 +453,7 @@ void main() {
         await openMove(tester, hold: hold);
         expect(find.textContaining('Инбокс'), findsNothing);
         if (!hold) {
-          await select(tester, 'move-workspace-field', 'Личное пространство');
+          await select(tester, 'move-workspace-field', 'Личное workspace');
           await select(tester, 'move-project-field', 'Принимающий проект');
         } else {
           await select(tester, 'move-project-field', 'Подпроект');
@@ -447,7 +506,7 @@ void main() {
       await showBoard(tester, result.cubit);
       await openMove(tester);
       api.failProjects = true;
-      await select(tester, 'move-workspace-field', 'Личное пространство');
+      await select(tester, 'move-workspace-field', 'Личное workspace');
       expect(find.textContaining('Недостаточно прав'), findsOneWidget);
       expect(
         tester
@@ -483,7 +542,7 @@ void main() {
       await tester.runAsync(() => result.cubit.load('p'));
       await showBoard(tester, result.cubit, scale: 1.5);
       await openMove(tester);
-      await select(tester, 'move-workspace-field', 'Личное пространство');
+      await select(tester, 'move-workspace-field', 'Личное workspace');
       await select(tester, 'move-project-field', 'Принимающий проект');
       await tester.tap(find.byKey(const Key('confirm-task-move')));
       await tester.pumpAndSettle();
@@ -513,11 +572,11 @@ void main() {
       // An active spinner cannot use pumpAndSettle while this request is blocked.
       await tester.tap(find.byKey(const Key('move-workspace-field')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Личное пространство').last);
+      await tester.tap(find.text('Личное workspace').last);
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.byKey(const Key('move-workspace-field')));
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.text('Другое пространство').last);
+      await tester.tap(find.text('Другое workspace').last);
       await tester.pumpAndSettle();
       slow.complete();
       await tester.pumpAndSettle();

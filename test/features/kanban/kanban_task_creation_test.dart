@@ -41,20 +41,53 @@ void main() {
     },
   );
 
-  test('invalid success response is reported as a creation failure', () async {
-    final adapter = _Adapter()..invalidResponse = true;
-    final cubit = KanbanCubit(
-      KanbanRepositoryImpl(Dio()..httpClientAdapter = adapter),
+  for (final failedRefresh in [false, true]) {
+    test(
+      'timeout reconciles and blocks duplicate creation (refresh fails: $failedRefresh)',
+      () async {
+        final adapter = _Adapter();
+        final cubit = KanbanCubit(
+          KanbanRepositoryImpl(Dio()..httpClientAdapter = adapter),
+        );
+        addTearDown(cubit.close);
+        await cubit.load('p');
+        adapter.timeout = true;
+        adapter.failReads = failedRefresh;
+        expect(await cubit.createTask('TODO', 'Карточка', 'MED'), isFalse);
+        expect(
+          cubit.state.actionErrorMessage,
+          contains('Не удалось подтвердить'),
+        );
+        if (!failedRefresh) expect(cubit.state.tasks.single.id, 'new');
+        expect(await cubit.createTask('TODO', '  Карточка  ', 'MED'), isFalse);
+        expect(adapter.posts, 1);
+        expect(cubit.state.actionErrorMessage, contains('заблокирована'));
+      },
     );
-    addTearDown(cubit.close);
-    await cubit.load('p');
-    expect(await cubit.createTask('TODO', 'Карточка', 'MED'), isFalse);
-    expect(cubit.state.tasks, isEmpty);
-  });
+  }
+
+  test(
+    'invalid success response reconciles without allowing another POST',
+    () async {
+      final adapter = _Adapter()..invalidResponse = true;
+      final cubit = KanbanCubit(
+        KanbanRepositoryImpl(Dio()..httpClientAdapter = adapter),
+      );
+      addTearDown(cubit.close);
+      await cubit.load('p');
+      expect(await cubit.createTask('TODO', 'Карточка', 'MED'), isFalse);
+      expect(cubit.state.tasks.single.id, 'new');
+      expect(await cubit.createTask('TODO', 'Карточка', 'MED'), isFalse);
+      expect(adapter.posts, 1);
+    },
+  );
 }
 
 class _Adapter implements HttpClientAdapter {
   Map<String, dynamic>? createdBody;
+  int posts = 0;
+  bool timeout = false;
+  bool failReads = false;
   bool fail = false;
   bool invalidResponse = false;
 
@@ -64,10 +97,23 @@ class _Adapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    if (failReads && options.method == 'GET') {
+      throw DioException(
+        requestOptions: options,
+        type: DioExceptionType.connectionError,
+      );
+    }
     Object body;
     var status = 200;
     if (options.method == 'POST') {
       createdBody = Map<String, dynamic>.from(options.data as Map);
+      posts++;
+      if (timeout) {
+        throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.receiveTimeout,
+        );
+      }
       status = fail ? 500 : 201;
       body = fail || invalidResponse
           ? <String, Object>{}

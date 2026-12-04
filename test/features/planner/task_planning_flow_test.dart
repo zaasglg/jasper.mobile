@@ -56,7 +56,7 @@ class _Planner implements PlannerRepository {
   List<PlannerItemModel> items = [];
   int writes = 0;
   String? taskId, inboxId, projectId;
-  DateTime? scheduledAt;
+  DateTime? scheduledAt, plannedDate;
   int? duration;
   bool fail = false;
   bool failLoad = false;
@@ -88,6 +88,7 @@ class _Planner implements PlannerRepository {
     this.taskId = taskId;
     inboxId = inboxTaskId;
     this.scheduledAt = scheduledAt;
+    this.plannedDate = plannedDate;
     duration = durationMinutes;
     items.add(
       PlannerItemModel(
@@ -114,6 +115,7 @@ class _Planner implements PlannerRepository {
   }) async {
     writes++;
     this.scheduledAt = scheduledAt;
+    this.plannedDate = plannedDate;
     duration = durationMinutes;
   }
 
@@ -407,6 +409,64 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final timed in [false, true]) {
+    testWidgets(
+      'Inbox scheduling defaults to today for a link from ten days ago (timed=$timed)',
+      (tester) async {
+        final today = plannerDate(plannerNow());
+        final oldDay = today.subtract(const Duration(days: 10));
+        final repository = _Planner()
+          ..items = [
+            PlannerItemModel(
+              id: 'old-inbox-slot',
+              title: _inbox.title,
+              inboxTaskId: _inbox.id,
+              scheduledAt: timed ? plannerInstant(oldDay, 11, 15) : null,
+              plannedDate: timed ? null : oldDay,
+              durationMinutes: 45,
+            ),
+          ];
+        sl.registerFactory<PlannerCubit>(() => PlannerCubit(repository));
+        addTearDown(() => sl.unregister<PlannerCubit>());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showScheduleInboxTask(context, _inbox),
+                  child: const Text('Планировать'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Планировать'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('schedule-date')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<PlannerDatePickerDialog>(
+                find.byType(PlannerDatePickerDialog),
+              )
+              .initialDate,
+          today,
+        );
+        Navigator.of(
+          tester.element(find.byType(PlannerDatePickerDialog)),
+        ).pop();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('schedule-confirm')));
+        await tester.pumpAndSettle();
+        expect(repository.writes, 1);
+        if (timed) {
+          expect(repository.scheduledAt, plannerInstant(today, 11, 15));
+        } else {
+          expect(repository.plannedDate, today);
+        }
+      },
+    );
+  }
   testWidgets(
     'existing task waits for loading and edits its original slot without duplicating',
     (tester) async {

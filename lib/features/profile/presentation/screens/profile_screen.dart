@@ -232,7 +232,6 @@ class _ProfileContentState extends State<_ProfileContent> {
               children: [
                 _buildHeroCard(
                   displayName: displayName,
-                  email: user.email,
                   avatarUrl: user.avatarUrl,
                   busy: busy,
                 ),
@@ -276,8 +275,7 @@ class _ProfileContentState extends State<_ProfileContent> {
                 ),
                 const SizedBox(height: 12),
                 if (sl.isRegistered<ThemeCubit>()) ...[
-                  _buildSectionTitle(tr(context, 'Внешний вид')),
-                  _buildThemeSetting(isKazakh),
+                  ThemeSelector(cubit: sl<ThemeCubit>()),
                   const SizedBox(height: 16),
                 ],
                 if (sl.isRegistered<LocaleCubit>()) ...[
@@ -311,10 +309,12 @@ class _ProfileContentState extends State<_ProfileContent> {
                     child: _buildSecurityItem(
                       icon: LucideIcons.monitor,
 
-                      title: isKazakh ? 'QR сеанстары' : 'Активные сеансы',
+                      title: isKazakh
+                          ? 'QR сеанстары'
+                          : 'Подключённые устройства',
                       subtitle: isKazakh
                           ? 'Қосылған құрылғыларды басқару'
-                          : 'Подключённые устройства',
+                          : null,
                     ),
                   ),
                 ),
@@ -330,63 +330,8 @@ class _ProfileContentState extends State<_ProfileContent> {
     );
   }
 
-  Widget _buildThemeSetting(bool isKazakh) {
-    final cubit = sl<ThemeCubit>();
-    return BlocBuilder<ThemeCubit, ThemeMode>(
-      bloc: cubit,
-      builder: (context, mode) {
-        final colors = AppColors.of(context);
-        return Material(
-          color: AppSettingsGroup.surfaceColor(context),
-          borderRadius: BorderRadius.circular(10),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: const Key('profile_theme_button'),
-            onTap: () => showModalBottomSheet<void>(
-              context: context,
-              showDragHandle: true,
-              backgroundColor: colors.canvas,
-              constraints: const BoxConstraints(maxWidth: 480),
-              isScrollControlled: true,
-              builder: (sheetContext) => SafeArea(
-                top: false,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: ThemeSelector(
-                    cubit: cubit,
-                    onSelected: () => Navigator.of(sheetContext).pop(),
-                  ),
-                ),
-              ),
-            ),
-            child: _buildProfileItem(
-              icon: switch (mode) {
-                ThemeMode.system => LucideIcons.monitor,
-                ThemeMode.light => LucideIcons.sun,
-                ThemeMode.dark => LucideIcons.moon,
-              },
-
-              label: isKazakh ? 'Қолданба тақырыбы' : 'Тема приложения',
-              value: switch (mode) {
-                ThemeMode.system => isKazakh ? 'Жүйелік' : 'Как на устройстве',
-                ThemeMode.light => isKazakh ? 'Ашық' : 'Светлая',
-                ThemeMode.dark => isKazakh ? 'Қараңғы' : 'Тёмная',
-              },
-              trailing: Icon(
-                LucideIcons.chevronRight,
-                size: 18,
-                color: colors.muted,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Widget _buildHeroCard({
     required String displayName,
-    required String email,
     required String? avatarUrl,
     required bool busy,
   }) {
@@ -477,15 +422,6 @@ class _ProfileContentState extends State<_ProfileContent> {
                     ),
                   ],
                 ),
-                if (email.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    email,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(fontSize: 13, color: _mutedText),
-                  ),
-                ],
               ],
             ),
           ),
@@ -551,7 +487,7 @@ class _ProfileContentState extends State<_ProfileContent> {
   Widget _buildSecurityItem({
     required IconData icon,
     required String title,
-    required String subtitle,
+    String? subtitle,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -571,11 +507,13 @@ class _ProfileContentState extends State<_ProfileContent> {
                     color: AppColors.of(context).ink,
                   ),
                 ),
-                const SizedBox(height: 1),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.inter(fontSize: 12, color: _mutedText),
-                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 1),
+                  Text(
+                    subtitle,
+                    style: GoogleFonts.inter(fontSize: 12, color: _mutedText),
+                  ),
+                ],
               ],
             ),
           ),

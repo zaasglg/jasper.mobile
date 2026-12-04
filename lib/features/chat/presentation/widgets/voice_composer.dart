@@ -57,6 +57,7 @@ class VoiceComposer extends StatefulWidget {
     required this.onVoiceSend,
     this.recorder,
     this.onFiles,
+    this.onGallery,
     this.onVideo,
   });
   final Widget textField;
@@ -66,6 +67,7 @@ class VoiceComposer extends StatefulWidget {
   final Future<bool> Function(String path, int seconds) onVoiceSend;
   final VoiceRecorder? recorder;
   final VoidCallback? onFiles;
+  final VoidCallback? onGallery;
   final VoidCallback? onVideo;
   @override
   State<VoiceComposer> createState() => _VoiceComposerState();
@@ -277,18 +279,35 @@ class _VoiceComposerState extends State<VoiceComposer>
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (!voice && (widget.onFiles != null || widget.onVideo != null))
+        if (!voice &&
+            (widget.onGallery != null ||
+                widget.onFiles != null ||
+                widget.onVideo != null))
           AppActionMenuButton<String>(
             key: const Key('chat-attachments'),
             title: tr(context, 'Прикрепить'),
             tooltip: tr(context, 'Прикрепить'),
             icon: LucideIcons.paperclip,
             enabled: !blocked,
-            onSelected: (value) => value == 'files'
-                ? widget.onFiles?.call()
-                : widget.onVideo?.call(),
+            onSelected: (value) {
+              switch (value) {
+                case 'gallery':
+                  widget.onGallery?.call();
+                case 'files':
+                  widget.onFiles?.call();
+                case 'video':
+                  widget.onVideo?.call();
+              }
+            },
             groups: [
               [
+                if (widget.onGallery != null)
+                  AppMenuAction(
+                    value: 'gallery',
+                    label: tr(context, 'Фото и видео'),
+                    icon: LucideIcons.images,
+                    opensSubmenu: true,
+                  ),
                 if (widget.onFiles != null)
                   AppMenuAction(
                     value: 'files',

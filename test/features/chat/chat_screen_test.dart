@@ -66,8 +66,55 @@ void main() {
     expect(find.byKey(const Key('dashboard-ai-icon')), findsOneWidget);
     expect(find.text('Цифровизация'), findsOneWidget);
     expect(find.text('JOSPAR.ME'), findsNothing);
-    expect(find.byKey(const Key('messenger-search')), findsOneWidget);
-    expect(find.text('Каналы'), findsNWidgets(2));
+    expect(find.byKey(const Key('messenger-search')), findsNothing);
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.byKey(const Key('messenger-folder-calls')), findsOneWidget);
+    expect(find.text('Новый коллега'), findsNothing);
+    final allTab = find.byKey(const Key('messenger-folder-all'));
+    final participantsTab = find.byKey(
+      const Key('messenger-folder-participants'),
+    );
+    expect(find.byKey(const Key('messenger-folder-channels')), findsNothing);
+    expect(find.byKey(const Key('messenger-folder-people')), findsNothing);
+    expect(
+      tester.getTopLeft(participantsTab).dx,
+      greaterThan(tester.getTopLeft(allTab).dx),
+    );
+    await tester.tap(participantsTab);
+    await tester.pumpAndSettle();
+    expect(find.text('Новый коллега'), findsOneWidget);
+    expect(find.text('Анна Садыкова'), findsOneWidget);
+    expect(find.text('общий'), findsNothing);
+    expect(find.text('Добавить канал'), findsNothing);
+    final pages = find.byKey(const Key('messenger-pages'));
+    await tester.drag(pages, const Offset(-240, 0));
+    await tester.pumpAndSettle();
+    final callsTab = find.byKey(const Key('messenger-folder-calls'));
+    expect(
+      tester
+          .widget<Semantics>(
+            find
+                .ancestor(
+                  of: callsTab,
+                  matching: find.byWidgetPredicate(
+                    (widget) =>
+                        widget is Semantics &&
+                        widget.properties.selected == true,
+                  ),
+                )
+                .first,
+          )
+          .properties
+          .selected,
+      isTrue,
+    );
+    await tester.drag(pages, const Offset(240, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Новый коллега'), findsOneWidget);
+    await tester.drag(pages, const Offset(240, 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Каналы'), findsOneWidget);
     expect(find.text('общий'), findsOneWidget);
     expect(find.text('Дизайн продукта'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('channel-expand-1')));
@@ -80,13 +127,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('channel-expand-1')));
     await tester.pumpAndSettle();
     expect(find.text('Дизайн продукта'), findsNothing);
-    // Searching must find a child even when its parent is collapsed.
-    await tester.enterText(find.byKey(const Key('messenger-search')), 'Дизайн');
-    await tester.pumpAndSettle();
-    expect(find.text('Дизайн продукта'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('messenger-search')), '');
-    await tester.pumpAndSettle();
-    expect(find.text('Дизайн продукта'), findsNothing);
     expect(find.text('Анна: План на сегодня согласован'), findsOneWidget);
     expect(find.byKey(const Key('messenger-section-channels')), findsOneWidget);
     await tester.tap(find.byKey(const Key('messenger-section-channels')));
@@ -97,23 +137,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('общий'), findsOneWidget);
 
-    await tester.ensureVisible(
-      find.byKey(const Key('messenger-folder-people')),
-    );
-    await tester.tap(find.byKey(const Key('messenger-folder-people')));
-    await tester.pumpAndSettle();
-    expect(find.text('общий'), findsNothing);
-    await tester.ensureVisible(
-      find.byKey(const Key('messenger-folder-channels')),
-    );
-    await tester.tap(find.byKey(const Key('messenger-folder-channels')));
-    await tester.pumpAndSettle();
-    expect(find.text('общий'), findsOneWidget);
-    expect(find.text('Анна Садыкова'), findsNothing);
-    expect(find.text('Подканал · общий'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('channel-expand-1')));
-    await tester.pumpAndSettle();
-    expect(find.text('Подканал · общий'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('messenger-folder-all')));
     await tester.tap(find.byKey(const Key('messenger-folder-all')));
     await tester.pumpAndSettle();
@@ -121,21 +144,9 @@ void main() {
     expect(find.byKey(const Key('forwarded-preview-anna')), findsOneWidget);
     expect(find.text('Вы: translation'), findsOneWidget);
     expect(find.text('Вы: ↪ translation'), findsNothing);
-    await tester.tap(find.byKey(const Key('messenger-tools')));
-    await tester.pumpAndSettle();
-    expect(find.text('Упоминания и реакции'), findsOneWidget);
-    expect(find.text('Сохранённое'), findsOneWidget);
-    expect(find.text('Кладовка'), findsOneWidget);
-    Navigator.of(tester.element(find.text('Сохранённое'))).pop();
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('messenger-tools')), findsNothing);
+    expect(find.byTooltip('Действия мессенджера'), findsNothing);
 
-    await tester.enterText(
-      find.byKey(const Key('messenger-search')),
-      'несуществующий чат',
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Ничего не найдено'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
@@ -191,6 +202,12 @@ class _FakeChatRepository implements ChatRepository {
         authorName: 'Анна',
       ),
       unreadCount: 7,
+    ),
+    ChatConversationModel(
+      id: 'new',
+      threadId: 'dm:new',
+      title: 'Новый коллега',
+      isChannel: false,
     ),
     ChatConversationModel(
       id: 'anna',

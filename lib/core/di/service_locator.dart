@@ -1,3 +1,5 @@
+import '../../features/kanban/domain/repositories/task_archive_repository.dart';
+import '../../features/kanban/data/repositories/task_archive_repository_impl.dart';
 import '../../features/calls/data/call_protocol_repository_impl.dart';
 import '../../features/calls/domain/call_protocol_repository.dart';
 import '../../features/calls/presentation/protocol/call_protocol_cubit.dart';
@@ -19,8 +21,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/theme_cubit.dart';
 import '../../features/chat/data/services/channel_photo_picker.dart';
 import '../../features/chat/domain/repositories/channel_image_repository.dart';
-import '../../features/planner/domain/repositories/task_icon_repository.dart';
-import '../../features/planner/data/repositories/task_icon_repository_impl.dart';
 import '../../features/notifications/data/native_push_gateway.dart';
 import '../../features/notifications/domain/push_gateway.dart';
 import '../../features/notifications/presentation/push_cubit.dart';
@@ -42,7 +42,9 @@ import '../../features/storage/data/storage_repository_impl.dart';
 import '../../features/storage/domain/storage_repository.dart';
 import '../../features/activity/data/activity_repository.dart';
 import '../../features/collaboration/data/collaboration_repository_impl.dart';
+import '../../features/collaboration/data/repositories/project_participants_repository_impl.dart';
 import '../../features/collaboration/domain/collaboration_repository.dart';
+import '../../features/collaboration/domain/project_participants_repository.dart';
 import '../../features/kanban/data/storage/card_view_storage.dart';
 import '../../features/assistant/data/repositories/assistant_repository_impl.dart';
 import '../../features/assistant/data/services/device_assistant_voice.dart';
@@ -129,6 +131,10 @@ Future<void> initServiceLocator() async {
     () => CollaborationRepositoryImpl(sl()),
   );
 
+  sl.registerLazySingleton<ProjectParticipantsRepository>(
+    () => ProjectParticipantsRepositoryImpl(sl()),
+  );
+
   sl.registerLazySingleton<ActivityRepository>(
     () => ActivityRepository(sl(), sl()),
   );
@@ -180,6 +186,9 @@ Future<void> initServiceLocator() async {
   sl.registerFactory<QrSessionsCubit>(() => QrSessionsCubit(sl()));
 
   // Inbox
+  sl.registerLazySingleton<TaskArchiveRepository>(
+    () => TaskArchiveRepositoryImpl(sl()),
+  );
   sl.registerLazySingleton<InboxRepository>(() => InboxRepositoryImpl(sl()));
   sl.registerFactory<InboxCubit>(() => InboxCubit(sl()));
 
@@ -302,10 +311,7 @@ Future<void> initServiceLocator() async {
   sl.registerLazySingleton<PlannerRepository>(
     () => PlannerRepositoryImpl(sl()),
   );
-  sl.registerFactory<TaskIconRepository>(() => TaskIconRepositoryImpl(sl()));
-  sl.registerFactory<PlannerCubit>(
-    () => PlannerCubit(sl(), iconRepository: sl()),
-  );
+  sl.registerFactory<PlannerCubit>(() => PlannerCubit(sl()));
 
   // Workspaces
   sl.registerLazySingleton<WorkspaceRepository>(

@@ -310,31 +310,18 @@ class TaskDetailsRepositoryImpl
     String projectId,
   ) async {
     try {
-      final project = _object(
-        (await _dio.get<dynamic>(
-          'projects/${Uri.encodeComponent(projectId)}',
-        )).data,
-      );
-      final workspaceId =
-          project['workspaceId']?.toString() ??
-          project['workspace_id']?.toString() ??
-          '';
-      if (workspaceId.isEmpty) {
-        throw const TaskDetailsException(
-          'Не удалось определить рабочее пространство проекта.',
-        );
-      }
       final response = await _dio.get<dynamic>(
-        'users',
-        queryParameters: {'workspaceId': workspaceId},
+        'projects/${Uri.encodeComponent(projectId)}/members',
       );
-      return _list(response.data)
+      final data = response.data;
+      return _list(data is Map && data['data'] is Map ? data['data'] : data)
           .whereType<Map>()
-          .map(
-            (user) => TaskAssigneeDto.fromJson({
-              'user': Map<String, dynamic>.from(user),
-            }).toEntity(),
-          )
+          .map((member) {
+            final json = Map<String, dynamic>.from(member);
+            return TaskAssigneeDto.fromJson(
+              json['user'] is Map ? json : {...json, 'user': json},
+            ).toEntity();
+          })
           .where((user) => user.userId.isNotEmpty)
           .toList();
     } on DioException catch (error) {
@@ -476,6 +463,7 @@ class TaskDetailsRepositoryImpl
         'items',
         'columns',
         'users',
+        'members',
       ]) {
         final value = payload[key];
         if (value is List) return value;

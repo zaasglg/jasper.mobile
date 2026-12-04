@@ -7,7 +7,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/theme/app_icon_sizes.dart';
 import '../../../core/theme/app_ui_tokens.dart';
 import 'project_participants_widgets.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -18,9 +17,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/di/service_locator.dart';
 import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/user_avatar.dart';
-import '../domain/entities/space_member.dart';
 import '../domain/entities/member_role.dart';
-import '../data/project_participants_repository.dart';
+import '../domain/entities/project_access_link.dart';
+import '../domain/entities/space_member.dart';
+import '../domain/project_participants_repository.dart';
+import '../domain/utils/project_participants_utils.dart';
 import 'project_participants_cubit.dart';
 
 class ProjectParticipantsScreen extends StatelessWidget {
@@ -34,7 +35,7 @@ class ProjectParticipantsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BlocProvider(
     create: (_) => ProjectParticipantsCubit(
-      repository ?? ProjectParticipantsRepository(sl<Dio>()),
+      repository ?? sl<ProjectParticipantsRepository>(),
       id,
     )..load(),
     child: const _ParticipantsBody(),
@@ -347,9 +348,7 @@ class _AddParticipantState extends State<_AddParticipant> {
     try {
       final workspaceId = cubit.state.space!.workspaceId ?? '';
       if (workspaceId.isEmpty) throw const FormatException();
-      final candidates = await cubit.repository.collaboration.candidates(
-        workspaceId,
-      );
+      final candidates = await cubit.repository.candidates(workspaceId);
       if (mounted) setState(() => _candidates = candidates);
     } catch (e) {
       if (mounted) setState(() => _error = cubit.message(e));
@@ -459,7 +458,7 @@ class _AddParticipantState extends State<_AddParticipant> {
                               Text(
                                 tr(
                                   context,
-                                  'Участники воркспейса не найдены. Можно пригласить по email.',
+                                  'Участники workspace не найдены. Можно пригласить по email.',
                                 ),
                               ),
                             if (_error != null && !_invalidEmail) ...[

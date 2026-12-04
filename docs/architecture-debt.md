@@ -1,16 +1,14 @@
 # Архитектурный долг
 
-Эти зависимости presentation → data оставлены без изменения в шагах разделения сущностей и DTO. Каждую следует устранить отдельной задачей, сохранив тип исключения и поведение обработки ошибок.
+## Перенесённые исключения (2026-12-02)
 
-| Исключение | Текущий путь зависимости | Предлагаемая отдельная задача |
-|---|---|---|
-| `AuthException` | `lib/features/auth/presentation/cubit/auth_cubit.dart` → `lib/features/auth/data/repositories/auth_repository_impl.dart` | Перенести исключение в `lib/features/auth/domain/exceptions/auth_exception.dart`; обновить импорты реализации, Cubit и тестов. |
-| `ProfileException` | `lib/features/profile/presentation/cubit/profile_cubit.dart` → `lib/features/profile/data/repositories/profile_repository_impl.dart` | Перенести исключение в `lib/features/profile/domain/exceptions/profile_exception.dart`; обновить импорты реализации, Cubit и тестов. |
-| `WorkspaceException` | `lib/features/workspaces/presentation/cubit/workspace_cubit.dart` → `lib/features/workspaces/data/repositories/workspace_repository_impl.dart` | Перенести исключение в `lib/features/workspaces/domain/exceptions/workspace_exception.dart`; обновить импорты реализации, Cubit и тестов. |
+`AuthException`, `ProfileException`, `WorkspaceException`, `ProjectException` и `InboxException` перенесены из реализаций репозиториев в `lib/features/<feature>/domain/exceptions/`. Тип исключения, текст сообщений и обработка ошибок сохранены; Cubit'ы, реализации и тесты импортируют исключения из domain, data-репозиторий presentation больше не импортируется.
 
-## Участники проектов: presentation → data
+Ниже перечислены оставшиеся зависимости presentation → data. Каждую следует устранять отдельной задачей, сохраняя тип исключения и поведение обработки ошибок.
 
-`lib/features/collaboration/presentation/project_participants_cubit.dart` и `project_participants_screen.dart` используют конкретный `ProjectParticipantsRepository`, а также `ProjectInvitation` / `ProjectAccessLink` из `lib/features/collaboration/data/project_participants_repository.dart`. Отдельной задачей выделить domain-интерфейс репозитория и чистые сущности, оставив Dio и сериализацию в data. `CollaborationException` уже находится в domain и переноса не требует.
+## Участники проектов: разделено (2026-12-02)
+
+`ProjectParticipantsRepository` стал domain-контрактом (`lib/features/collaboration/domain/project_participants_repository.dart`), `ProjectInvitation` и `ProjectAccessLink` — domain-сущностями (`domain/entities/`). Разбор JSON и проверка ссылки находятся в `data/models/project_invitation_dto.dart` и `project_access_link_dto.dart`, Dio-реализация — `data/repositories/project_participants_repository_impl.dart`, она зарегистрирована в DI (`sl<ProjectParticipantsRepository>()`), поэтому экран больше не создаёт репозиторий сам. Хелперы `isInvitationEmail` и `assignableProjectRoles` вынесены в `domain/utils/project_participants_utils.dart`. `CollaborationException` остаётся в domain.
 
 ## Формат активности участника
 
@@ -31,24 +29,23 @@ SpaceMember.lastActiveAt — формат не установлен (ISO или 
 - `AssistantToolResult.updated`, `action`, `attachment` остаются nullable `Map<String, dynamic>`, а `results` — nullable `List<dynamic>`: результаты инструментов имеют разные формы, включая вложенные attachment. Уточнить отдельные контракты инструментов и типизировать отдельно; неизвестные верхнеуровневые поля tool/result/draft сохраняются только в DTO. `error` сохраняется как `Object?`; `hasError` отличает отсутствующий ключ от явного null, чтобы не выполнять ошибочный tool-result.
 - `assistant/presentation/cubit/assistant_cubit.dart` и `presentation/widgets/assistant_action_cards.dart` используют `data/services/assistant_actions.dart` (`AssistantActions`), а также `data/services/assistant_task_changes.dart`; screen использует data image-picker. Отдельной задачей выделить domain-интерфейсы действий, уведомлений и выбора вложений; преобразование черновиков в HTTP-body и платформенные реализации оставить в data.
 
-## Известные падения тестов: базовый уровень группы 6–10
+## Известные падения тестов: базовый уровень (проверено 2026-12-02)
 
-Отдельной задачей исправить тестовую инфраструктуру и несоответствия ожиданий UI. Эти падения зафиксированы до разделения моделей; их нельзя учитывать как новые регрессии при неизменном составе и причине:
+Отдельной задачей исправить тестовую инфраструктуру и несоответствия ожиданий UI. Эти падения зафиксированы на текущем рабочем дереве; их нельзя учитывать как новые регрессии при неизменном составе и причине:
 
-- `test/features/chat/conversation_menu_test.dart`: 5 падений, отсутствует `Provider<ProfileCubit>`.
-- `test/features/inbox/inbox_screen_test.dart`: 1 падение (`creates a quick inbox task on a narrow screen`).
-- Тесты dashboard: 4 падения базового уровня:
-  - `dashboard_editor_test.dart`: `header buttons edit shared dashboard, add, cancel and save on a narrow phone`;
-  - `dashboard_resource_widget_test.dart`: `resource rings aggregate pairs, switch to task rings and filter labels`;
-  - `dashboard_widget_panel_test.dart`: `AI renders teammate overdue recommendations instead of a quote`;
-  - `dashboard_widget_panel_test.dart`: `swiping inside expanded recommendations scrolls dashboard`.
-  При шаге dashboard сравнить также причины падений, а не только количество.
+- `test/features/planner/planner_interaction_test.dart`: `pulling down refreshes day, week and month views` — ожидается 4 запроса, выполняется 3. Падает и на коммите `3346c97`.
+- `test/features/planner/planner_manual_planning_test.dart`: `opening, changing views and refreshing never import task deadlines` — та же причина счётчика запросов; падает и на `3346c97`.
+- `test/features/planner/planner_without_time_test.dart`: `timed task moves from 10 to 14:30 through adaptive occupied slots on release` — на `3346c97` проходит, в текущем рабочем дереве падает после незакоммиченного рефакторинга `planner_screen.dart`; рассчитанное время сброса расходится на 15 минут, результат нестабилен. Нужна отдельная сверка `PlannerDayScale` и ожиданий теста.
+
+Ранее перечисленные здесь падения больше не воспроизводятся и сняты с базового уровня (прогон 2026-12-02): `test/features/chat/conversation_menu_test.dart` и `test/features/inbox/inbox_screen_test.dart` — 13 тестов проходят; `dashboard_editor_test.dart`, `dashboard_resource_widget_test.dart`, `dashboard_widget_panel_test.dart` — 19 тестов проходят. При шаге dashboard сравнить также причины падений, а не только количество.
+
+Изменение длительности задачи в режиме дня подключено: `planner_screen.dart` передаёт `onResize` в `PlannerDayAgenda`, три теста ресайза в `planner_without_time_test.dart` проходят. Ручка ресайза использует `HitTestBehavior.translucent`, иначе её область 44×44 перекрывала компактную карточку и блокировала открытие редактора.
 
 ## Inbox: типизированный detail с сохранением дополнительных полей
 
 `InboxTaskDetail.unknownDetailFields: Map<String, dynamic>` — осознанное исключение: в API-фикстуре `test/features/inbox/inbox_repository_test.dart` есть `detail.files`, и HTTP-тест требует сохранить его при PATCH и копировании. `description`, `labels` и `completed` выделены в явные поля; остальные ключи проходят без изменений. После уточнения контракта detail поднять дополнительные данные (включая файлы) в типизированные сущности отдельной задачей. Не удалять карту без замены сохранения данных.
 
-`lib/features/inbox/presentation/cubit/inbox_cubit.dart` → `data/repositories/inbox_repository_impl.dart` (`InboxException`) и `data/services/inbox_home_widget_service.dart` (`InboxHomeWidgetService`): отдельными задачами перенести исключение в domain и выделить domain-интерфейс обновления домашнего виджета с платформенной реализацией в data.
+`InboxException` перенесена в `domain/exceptions/inbox_exception.dart` (2026-12-02). Остаются зависимости presentation → data: `inbox_cubit.dart` → `data/services/inbox_home_widget_service.dart` (`InboxHomeWidgetService`) и `data/services/inbox_changes.dart`; `inbox_files_section.dart` → `tasks/data/models/task_detail_model.dart` и `storage/data/storage_collector.dart`. Отдельной задачей выделить domain-интерфейс обновления домашнего виджета и уведомлений об изменениях с платформенными реализациями в data.
 
 ## Storage: гибридное содержимое резюме встречи
 
@@ -105,4 +102,4 @@ TaskLabelModel.unknownLabelFields — Map<String, dynamic> неизвестны�
 
 ## Projects: presentation → data
 
-`lib/features/projects/presentation/cubit/projects_cubit.dart` → `lib/features/projects/data/repositories/project_repository_impl.dart` (`ProjectException`). Отдельной задачей перенести исключение в `domain/exceptions/project_exception.dart`, сохранив обработку ошибок и публичное имя.
+`ProjectException` перенесена в `domain/exceptions/project_exception.dart` (2026-12-02). После переноса в `lib/features/projects/presentation` не осталось импортов из `data/`.

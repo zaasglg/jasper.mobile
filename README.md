@@ -1,16 +1,98 @@
-# josparbee
+# Jospar Me
 
-A new Flutter project.
+Мобильный клиент **Jospar** для iOS и Android на Flutter. Приложение работает с тем же
+REST API (`https://josparbee.kz/api/`), что и веб-версия, и повторяет её контракты:
+проекты и канбан, задачи, Inbox, ежедневник, мессенджер со звонками, дашборд с
+виджетами и голосовой ассистент.
 
-## Getting Started
+## Возможности
 
-This project is a starting point for a Flutter application.
+- **Dashboard** — настраиваемые виджеты (KPI, проекты, активность, упоминания, команда,
+  ресурсы, скрам, карта задач), цитата дня, режим редактирования раскладки.
+- **Проекты** — дерево проектов и подпроектов, прогресс, участники, эпики, архив задач,
+  перемещение проектов и задач.
+- **Канбан** — колонки и карточки, копирование колонок, ресурсы колонки, архивирование,
+  перенос задач между проектами, отправка задачи в мессенджер и ежедневник.
+- **Задачи** — создание, детали, файлы, чек-листы, метки, исполнители, ресурсы, дедлайны,
+  напоминания, геолокация (Яндекс Карты).
+- **Inbox** — быстрый ввод, вложения, перенос в проект, домашний виджет iOS/Android.
+- **Ежедневник** — день/неделя/месяц, адаптивная шкала времени, перетаскивание задач,
+  изменение длительности, AI-план дня, Google Calendar, иконки задач.
+- **Мессенджер** — каналы и личные диалоги, треды, реакции, пересылка, вложения,
+  голосовые сообщения, видеозаметки, история звонков.
+- **Звонки** — LiveKit-медиа, системные входящие вызовы, протокол встречи с резюме.
+- **Ассистент** — голосовой вызов по фразе «Ok, Jospar», инструменты (задачи, планирование),
+  история диалогов.
+- **Рабочие пространства** — несколько пространств, агрегированный выбор, роли участников.
+- **Аккаунт** — вход по паролю, Google, Apple и QR, профиль, язык (ru/kk), тема,
+  уведомления и тихие часы.
 
-A few resources to get you started if this is your first Flutter project:
+## Требования
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+- Flutter 3.47 (stable) и Dart `^3.10.4` (см. `environment` в `pubspec.yaml`).
+- Xcode для iOS, Android Studio / Android SDK для Android. Платформы `web`, `macos`,
+  `windows`, `linux` в проекте не настроены.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Запуск
+
+```sh
+flutter pub get
+flutter run                       # подключённое устройство или симулятор
+```
+
+Локально ключ Яндекс Карт передаётся файлом конфигурации:
+
+```sh
+cp config/yandex_maps.example.json .config/yandex_maps.local.json   # вписать ключ
+flutter run --dart-define-from-file=.config/yandex_maps.local.json
+```
+
+## Конфигурация и секреты
+
+- Базовый URL API и таймауты — `lib/core/network/api_constants.dart`.
+- Ключ Яндекс Карт читается через `String.fromEnvironment('YANDEX_MAPS_API_KEY')`.
+- Локальные секреты и токены лежат в git-ignored каталоге `.config/`
+  (`firebase-admin*.local.json`, `firebase-test-device.local.json`, `yandex_maps.local.json`)
+  и не должны попадать в `lib/`, `assets/` или коммиты. Образец — `config/yandex_maps.example.json`.
+
+## Структура
+
+```text
+lib/
+├── core/        # сеть, DI, роутер, тема, локализация, хранилища, общие виджеты
+├── features/    # доменные фичи, каждая с data / domain / presentation
+└── main.dart    # точка входа приложения и домашнего виджета Inbox
+```
+
+Подробные правила архитектуры и работы агентов — в `AGENTS.md`.
+
+## Проверки
+
+```sh
+dart format lib test
+flutter analyze
+flutter test test/features/<feature>                 # точечные тесты
+flutter test                                         # весь набор
+flutter test integration_test/planner_week_drag_test.dart -d <device-id>
+```
+
+Базовые (известные) падения тестов и архитектурный долг перечислены в
+`docs/architecture-debt.md`; не считайте их новыми регрессиями, пока совпадают причина
+и состав.
+
+## Документация
+
+| Документ | О чём |
+| --- | --- |
+| `AGENTS.md` | Правила и стек для разработчиков и AI-агентов |
+| `docs/AI_AGENTS.md` | Роутинг агентов и цикл улучшений |
+| `.agents/knowledge/lessons.md` | Проверенные уроки проекта |
+| `docs/architecture-debt.md` | Архитектурный долг и известные падения тестов |
+| `docs/APP_AUDIT_2026-10-31.md` | Аудит приложения и пробелы относительно веба |
+| `docs/MOBILE_WORK_REPORT_2026-11-30.md` | Отчёт по мобильным задачам от 30.11.2026 |
+| `docs/CALLS.md`, `docs/CALL_PROTOCOL.md` | Звонки и протокол встречи |
+| `docs/PUSH_NOTIFICATIONS.md` | Push и настройки уведомлений |
+| `docs/PLANNER_WEEK_ORDER.md` | Ручной порядок задач в неделе |
+| `docs/GOOGLE_CALENDAR.md`, `docs/YANDEX_MAPS.md` | Внешние интеграции |
+| `docs/DASHBOARD_WIDGETS.md`, `docs/STORAGE_PARITY.md` | Паритет с веб-версией |
+| `docs/LOCALIZATION.md` | Локализация ru/kk |

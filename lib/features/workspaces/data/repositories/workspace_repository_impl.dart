@@ -2,6 +2,7 @@ import '../models/workspace_dto.dart';
 import '../models/create_workspace_request_dto.dart';
 import 'package:dio/dio.dart';
 
+import '../../domain/exceptions/workspace_exception.dart';
 import '../../domain/repositories/workspace_repository.dart';
 import '../../domain/entities/create_workspace_request.dart';
 import '../../domain/entities/workspace_model.dart';
@@ -151,11 +152,3 @@ class WorkspaceRepositoryImpl implements WorkspaceRepository {
   }
 }
 
-class WorkspaceException implements Exception {
-  const WorkspaceException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}

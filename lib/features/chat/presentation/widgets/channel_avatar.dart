@@ -5,7 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/network/api_constants.dart';
 import '../../../../core/storage/auth_token_storage.dart';
-import '../../../../core/widgets/user_avatar.dart' show resolveUserAvatarUrl;
+import '../../../../core/widgets/user_avatar.dart'
+    show UserAvatar, resolveUserAvatarUrl;
 import '../../domain/repositories/channel_image_repository.dart';
 import '../../domain/repositories/chat_repository.dart';
 
@@ -16,10 +17,12 @@ class ChannelAvatar extends StatelessWidget {
     required this.size,
     this.imageUrl,
     this.repository,
+    this.name,
   });
   final String channelId;
   final double size;
   final String? imageUrl;
+  final String? name;
   final ChannelImageRepository? repository;
   @override
   Widget build(BuildContext context) {
@@ -46,16 +49,23 @@ class ChannelAvatar extends StatelessWidget {
         final value = update == null ? imageUrl : update.imageUrl;
         final url = resolveUserAvatarUrl(value);
         final dark = Theme.of(context).brightness == Brightness.dark;
-        Widget fallback() => ColoredBox(
-          color: AppColors.accent.withValues(alpha: dark ? .22 : .1),
-          child: Center(
-            child: Icon(
-              LucideIcons.users,
-              size: size * .5,
-              color: dark ? const Color(0xFFC7BFFF) : AppColors.accent,
-            ),
-          ),
-        );
+        Widget fallback() => name?.trim().isNotEmpty == true
+            ? UserAvatar(
+                size: size,
+                name: name!,
+                backgroundColor: AppColors.accent,
+                foregroundColor: Colors.white,
+              )
+            : ColoredBox(
+                color: AppColors.accent.withValues(alpha: dark ? .22 : .1),
+                child: Center(
+                  child: Icon(
+                    LucideIcons.users,
+                    size: size * .5,
+                    color: dark ? const Color(0xFFC7BFFF) : AppColors.accent,
+                  ),
+                ),
+              );
         Widget content = fallback();
         if (url != null) {
           if (url.startsWith('data:image/')) {

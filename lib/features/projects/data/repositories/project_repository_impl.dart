@@ -4,6 +4,7 @@ import '../models/project_dto.dart';
 import '../../domain/entities/create_project_request.dart';
 import 'package:dio/dio.dart';
 
+import '../../domain/exceptions/project_exception.dart';
 import '../../domain/repositories/project_repository.dart';
 
 class ProjectRepositoryImpl
@@ -195,11 +196,3 @@ class ProjectRepositoryImpl
   }
 }
 
-class ProjectException implements Exception {
-  const ProjectException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}

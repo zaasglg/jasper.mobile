@@ -9,16 +9,34 @@ void main() {
   late CollaborationRepositoryImpl repository;
   late List<RequestOptions> sent;
   dynamic response;
+  bool legacyWorkspace = false;
   setUp(() {
     dio = Dio();
     repository = CollaborationRepositoryImpl(dio);
     sent = [];
+    legacyWorkspace = false;
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (request, handler) {
           sent.add(request);
+          if (legacyWorkspace && request.path.endsWith('/people')) {
+            handler.reject(
+              DioException(
+                requestOptions: request,
+                response: Response(requestOptions: request, statusCode: 404),
+              ),
+            );
+            return;
+          }
+          final data = response;
           handler.resolve(
-            Response(requestOptions: request, statusCode: 200, data: response),
+            Response(
+              requestOptions: request,
+              statusCode: 200,
+              data: data is Object? Function(RequestOptions)
+                  ? data(request)
+                  : data,
+            ),
           );
         },
       ),
@@ -98,6 +116,7 @@ void main() {
     });
   }
   test('workspace guests deduplicate and invitations retain access', () async {
+    legacyWorkspace = true;
     response = {
       'members': [
         {'id': 'u', 'name': 'Member'},
@@ -116,6 +135,39 @@ void main() {
     expect(members[1].projectCount, 3);
     expect(members[2].access, 'INVITATION');
   });
+  test(
+    'workspace directory includes paginated members and project-only guests',
+    () async {
+      response = (RequestOptions request) {
+        final tab = request.queryParameters['tab'];
+        final page = request.queryParameters['page'];
+        return {
+          'ownerId': 'u0',
+          'counts': {'invitations': 0},
+          'total': tab == 'members' ? 51 : 1,
+          'items': [
+            if (tab == 'members' && page == 1)
+              for (var i = 0; i < 50; i++) {'id': 'u$i'}
+            else if (tab == 'members')
+              {'id': 'u50'}
+            else
+              {'id': 'project-guest', 'projectCount': 2},
+          ],
+        };
+      };
+      final members = await repository.members(SpaceKind.workspace, 'w');
+      expect(members, hasLength(52));
+      expect(members.first.isWorkspaceOwner, isTrue);
+      expect(members[50].userId, 'u50');
+      expect(members.last.userId, 'project-guest');
+      expect(members.last.access, 'GUEST');
+      expect(members.last.projectCount, 2);
+      expect(
+        sent.map((request) => request.path),
+        everyElement('workspaces/w/people'),
+      );
+    },
+  );
   for (final workspaceId in ['', 'a/b']) {
     test(
       'candidate endpoint and nested user conversion: $workspaceId',

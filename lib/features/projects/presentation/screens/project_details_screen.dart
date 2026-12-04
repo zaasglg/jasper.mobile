@@ -66,6 +66,11 @@ class _ProjectDetailsScreenState extends State<ProjectDetailsScreen> {
             icon: LucideIcons.archive,
           ),
           const AppMenuAction(
+            value: 'archive',
+            label: 'Архив задач',
+            icon: LucideIcons.archiveRestore,
+          ),
+          const AppMenuAction(
             value: 'settings',
             label: 'Настройки проекта',
             icon: LucideIcons.settings,
@@ -94,6 +99,15 @@ class _ProjectDetailsScreenState extends State<ProjectDetailsScreen> {
             title: project.name,
           ),
         );
+      case 'archive':
+        final cubit = context.read<KanbanCubit>();
+        await context.push(
+          '/projects/${project.id}/task-archive',
+          extra: project,
+        );
+        if (!cubit.isClosed && cubit.state.projectId == project.id) {
+          await cubit.load(project.id, refresh: true);
+        }
       case 'settings':
         final cubit = context.read<ProjectsCubit>();
         final result = await context.push<String>(
@@ -122,6 +136,8 @@ class _ProjectDetailsScreenState extends State<ProjectDetailsScreen> {
               child: AppBar(
                 primary: false,
                 toolbarHeight: 48,
+                leadingWidth: 48,
+                titleSpacing: 0,
                 centerTitle: false,
                 titleTextStyle: AppTypography.title(
                   context,

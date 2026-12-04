@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/core/network/api_constants.dart';
 import 'package:jospar/features/profile/data/repositories/profile_repository_impl.dart';
+import 'package:jospar/features/profile/domain/exceptions/profile_exception.dart';
 import 'package:jospar/features/profile/domain/entities/user_profile.dart';
 
 void main() {

@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import '../../../core/widgets/app_settings_group.dart';
 import 'package:flutter/material.dart';
+import 'package:jospar/core/widgets/app_time_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../../core/theme/app_theme.dart';
@@ -57,9 +58,10 @@ class NotificationPreferencesSection extends StatelessWidget {
           '${(minute ~/ 60).toString().padLeft(2, '0')}:${(minute % 60).toString().padLeft(2, '0')}';
       Future<void> pick(bool start) async {
         final minute = start ? value.quietStart : value.quietEnd;
-        final time = await showTimePicker(
-          context: context,
-          initialTime: TimeOfDay(hour: minute ~/ 60, minute: minute % 60),
+        final time = await showAppTimePicker(
+          context,
+          TimeOfDay(hour: minute ~/ 60, minute: minute % 60),
+          title: start ? 'Начало тихих часов' : 'Окончание тихих часов',
         );
         if (time == null || !context.mounted || cubit.isClosed) return;
         final total = time.hour * 60 + time.minute;

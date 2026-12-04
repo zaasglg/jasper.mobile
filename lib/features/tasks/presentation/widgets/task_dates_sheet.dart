@@ -1,5 +1,6 @@
 import 'package:jospar/core/localization/app_translations.dart';
 import 'package:flutter/material.dart';
+import 'package:jospar/core/widgets/app_time_picker.dart';
 import '../../../../core/theme/app_ui_tokens.dart';
 
 Future<void> showTaskDatesSheet(
@@ -63,17 +64,10 @@ class _TaskDatesSheetState extends State<TaskDatesSheet> {
   Future<void> _pickTime() async {
     final selectStart = _selectStart;
     final date = _selected ?? DateUtils.dateOnly(DateTime.now());
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(date),
-      initialEntryMode: TimePickerEntryMode.input,
-      helpText: 'Выберите время',
-      cancelText: 'Отмена',
-      confirmText: 'Готово',
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-        child: child!,
-      ),
+    final time = await showAppTimePicker(
+      context,
+      TimeOfDay.fromDateTime(date),
+      title: 'Время задачи',
     );
     if (!mounted || time == null) return;
     setState(() {

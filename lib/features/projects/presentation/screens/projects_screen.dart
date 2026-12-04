@@ -204,7 +204,6 @@ class _ProjectsBodyState extends State<_ProjectsBody> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-            const ProjectRootDrop(),
             if (state.isMoving) const LinearProgressIndicator(minHeight: 2),
             Expanded(child: _content(context, state)),
           ],
@@ -752,7 +751,13 @@ class _ProjectGroupState extends State<_ProjectGroup> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ProjectDrag(
+    key: _dragPreviewKey(context, widget.project.id),
+    project: widget.project,
+    child: _content(context),
+  );
+
+  Widget _content(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final count = projectDescendants(widget.project).length;
@@ -866,13 +871,7 @@ class _ProjectRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => ProjectDrag(
-    key: _dragPreviewKey(context, project.id),
-    project: project,
-    child: _content(context),
-  );
-
-  Widget _content(BuildContext context) {
+  Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final progress = (calculatedProgress ?? project.progress)

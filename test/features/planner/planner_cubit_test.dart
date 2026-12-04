@@ -9,6 +9,29 @@ import 'package:jospar/features/planner/presentation/cubit/planner_cubit.dart';
 import 'package:jospar/features/planner/presentation/cubit/planner_state.dart';
 
 void main() {
+  test(
+    'creation displays the icon from the server without reloading',
+    () async {
+      final repo = _Repository();
+      final cubit = PlannerCubit(repo);
+      addTearDown(cubit.close);
+      await cubit.initialize();
+
+      expect(
+        await cubit.save(
+          title: 'Coffee',
+          scheduledAt: DateTime(2026, 11, 18, 10),
+          durationMinutes: 30,
+        ),
+        isTrue,
+      );
+
+      expect(repo.loads, 1);
+      expect(cubit.state.items.map((item) => item.id), ['one', 'two', 'new']);
+      expect(cubit.state.items.last.icon, 'coffee');
+    },
+  );
+
   for (final operation in ['save', 'add']) {
     test(
       'failed $operation during refresh reconciles without stuck loading',
@@ -239,6 +262,7 @@ class _Repository implements PlannerRepository {
   }) async => PlannerItemModel(
     id: 'new',
     title: title,
+    icon: 'coffee',
     scheduledAt: scheduledAt,
     durationMinutes: durationMinutes,
   );

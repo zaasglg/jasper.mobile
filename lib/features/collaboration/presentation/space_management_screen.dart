@@ -237,21 +237,24 @@ class _ManagementBody extends StatelessWidget {
                         WorkspaceParticipantsPanel(
                           members: state.members,
                           actions: (member) =>
-                              member.role == 'OWNER' || member.isWorkspaceOwner
+                              member.role == 'OWNER' ||
+                                  member.isWorkspaceOwner ||
+                                  member.access == 'INVITATION'
                               ? null
                               : AppActionMenuButton<String>(
                                   title: member.name,
                                   tooltip: tr(context, 'Действия участника'),
                                   groups: [
-                                    [
-                                      for (final role in memberRoles.entries)
-                                        AppMenuAction(
-                                          value: role.key,
-                                          label: role.value,
-                                          icon: LucideIcons.shield,
-                                          selected: role.key == member.role,
-                                        ),
-                                    ],
+                                    if (member.access != 'GUEST')
+                                      [
+                                        for (final role in memberRoles.entries)
+                                          AppMenuAction(
+                                            value: role.key,
+                                            label: role.value,
+                                            icon: LucideIcons.shield,
+                                            selected: role.key == member.role,
+                                          ),
+                                      ],
                                     [
                                       AppMenuAction(
                                         value: 'remove',

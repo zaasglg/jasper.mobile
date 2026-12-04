@@ -4,16 +4,14 @@ import '../widgets/planner_day_week_strip.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../widgets/planner_day_agenda.dart';
 import 'package:forui/forui.dart';
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import '../widgets/planner_entry_extras.dart';
 import '../../../../core/widgets/task_completion_indicator.dart';
-import '../widgets/planner_task_picker.dart';
 import '../widgets/planner_date_picker.dart';
-import '../widgets/planner_time_field.dart';
+import '../widgets/planner_time_field.dart' show showPlannerTimePicker;
 import '../widgets/planner_week_view.dart';
 import '../../../projects/domain/entities/project_task_model.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
-import '../../../profile/domain/repositories/profile_repository.dart';
-import '../../../tasks/domain/repositories/my_tasks_repository.dart';
 import '../../../dashboard/presentation/widgets/dashboard_app_bar.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../domain/repositories/google_calendar_repository.dart';
@@ -29,12 +27,19 @@ import '../../../../core/theme/app_ui_tokens.dart';
 import '../../../../core/widgets/app_form_surface.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/cupertino.dart'
+    show
+        CupertinoButton,
+        CupertinoIcons,
+        CupertinoTextField,
+        showCupertinoModalPopup;
+import 'package:jospar/core/widgets/app_time_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../inbox/domain/repositories/inbox_repository.dart';
 import '../../../inbox/domain/entities/inbox_task_model.dart';
 import '../../data/models/planner_item_model.dart';
 import '../../data/planner_changes.dart';
@@ -180,32 +185,36 @@ class _PlannerScreenState extends State<PlannerScreen>
     }
     final cubit = _cubit;
     if (cubit == null) return;
-    await showModalBottomSheet<void>(
+    await showCupertinoModalPopup<void>(
       context: context,
-      isScrollControlled: true,
-      useRootNavigator: true,
-      useSafeArea: true,
-      backgroundColor: AppColors.of(context).canvas,
-      builder: (_) => BlocProvider.value(
-        value: cubit,
-        child: _PlannerEditor(
-          item: item,
-          initialDate: _selectedDate,
-          hour: hour ?? 9,
-          withTime: assignedTime != null || hour != null ? true : null,
-          assignedTime: assignedTime,
+      useRootNavigator: false,
+      semanticsDismissible: true,
+      builder: (popupContext) => SafeArea(
+        bottom: false,
+        child: Material(
+          color: AppColors.of(popupContext).canvas,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          clipBehavior: Clip.antiAlias,
+          child: BlocProvider.value(
+            value: cubit,
+            child: _PlannerEditor(
+              item: item,
+              initialDate: _selectedDate,
+              hour: hour ?? 9,
+              withTime: assignedTime != null || hour != null ? true : null,
+              assignedTime: assignedTime,
+            ),
+          ),
         ),
       ),
     );
   }
 
   Future<void> _assignTime(PlannerItemModel item) async {
-    final time = await showTimePicker(
-      context: context,
-      initialTime: const TimeOfDay(hour: 9, minute: 0),
-      helpText: 'Время начала',
-      cancelText: 'Отмена',
-      confirmText: 'Готово',
+    final time = await showAppTimePicker(
+      context,
+      const TimeOfDay(hour: 9, minute: 0),
+      title: 'Время начала',
     );
     if (mounted && time != null) await _edit(item: item, assignedTime: time);
   }
@@ -342,20 +351,39 @@ class _PlannerScreenState extends State<PlannerScreen>
           : plannerLocal(item.scheduledAt!);
       return day != null && !day.isBefore(start) && day.isBefore(end);
     }).length;
+    final toolbarColors = AppColors.of(context);
+    final highContrast = MediaQuery.highContrastOf(context);
+    Widget glass(
+      Widget child, {
+      bool active = false,
+      EdgeInsets padding = const EdgeInsets.all(1),
+    }) {
+      final tint = active
+          ? toolbarColors.outgoingMessage
+          : toolbarColors.subtleSurface;
+      if (highContrast || defaultTargetPlatform != TargetPlatform.iOS) {
+        return Material(
+          color: tint,
+          shape: StadiumBorder(side: BorderSide(color: toolbarColors.border)),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(padding: padding, child: child),
+        );
+      }
+      return LiquidGlassContainer(
+        shape: const LiquidGlassShape.capsule(),
+        tint: active ? tint.withValues(alpha: .45) : null,
+        padding: padding,
+        child: Material(color: Colors.transparent, child: child),
+      );
+    }
+
     final navigation = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
+        SizedBox(
           height: 36,
-          decoration: BoxDecoration(
-            color: AppColors.of(context).subtleSurface,
-            border: Border.all(color: AppColors.of(context).border),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Material(
-            color: Colors.transparent,
-            child: Row(
+          child: glass(
+            Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
@@ -371,13 +399,7 @@ class _PlannerScreenState extends State<PlannerScreen>
                   ),
                   icon: const Icon(Icons.chevron_left_rounded, size: 18),
                 ),
-                VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  indent: 7,
-                  endIndent: 7,
-                  color: AppColors.of(context).border,
-                ),
+                const SizedBox(width: 1),
                 InkWell(
                   key: const Key('planner-view-selector'),
                   onTap: () => setState(() {
@@ -401,13 +423,7 @@ class _PlannerScreenState extends State<PlannerScreen>
                     ),
                   ),
                 ),
-                VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  indent: 7,
-                  endIndent: 7,
-                  color: AppColors.of(context).border,
-                ),
+                const SizedBox(width: 1),
                 IconButton(
                   key: const Key('planner-next-day'),
                   tooltip: tr(context, 'Следующий период'),
@@ -430,21 +446,26 @@ class _PlannerScreenState extends State<PlannerScreen>
           message: tr(context, "Записей с датой за выбранный период: {p0}", {
             'p0': count,
           }),
-          child: Container(
-            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: AppColors.of(context).outgoingMessage,
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-            ),
-            child: Text(
-              '$count',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.accent,
-                fontFeatures: [const FontFeature.tabularFigures()],
+          child: glass(
+            active: true,
+            padding: EdgeInsets.zero,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Text(
+                    '$count',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: toolbarColors.accent,
+                      fontFeatures: [const FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -454,31 +475,24 @@ class _PlannerScreenState extends State<PlannerScreen>
     final connected = google?.connection.connected == true;
     final sources = _google == null
         ? null
-        : IconButton(
-            key: const Key('planner-calendar-sources'),
-            style: IconButton.styleFrom(
-              fixedSize: const Size.square(36),
-              minimumSize: const Size.square(36),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              padding: EdgeInsets.zero,
-              backgroundColor: connected
-                  ? AppColors.of(context).outgoingMessage
-                  : AppColors.of(context).subtleSurface,
-              foregroundColor: connected
-                  ? AppColors.accent
-                  : AppColors.of(context).ink,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(
-                  color: connected
-                      ? AppColors.accent.withValues(alpha: 0.25)
-                      : AppColors.of(context).border,
-                ),
+        : glass(
+            IconButton(
+              key: const Key('planner-calendar-sources'),
+              style: IconButton.styleFrom(
+                fixedSize: const Size.square(36),
+                minimumSize: const Size.square(36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: EdgeInsets.zero,
+                foregroundColor: connected
+                    ? AppColors.accent
+                    : AppColors.of(context).ink,
+                shape: const StadiumBorder(),
               ),
+              tooltip: tr(context, 'Источники календаря'),
+              onPressed: _calendarSettings,
+              icon: const Icon(LucideIcons.calendars, size: 18),
             ),
-            tooltip: tr(context, 'Источники календаря'),
-            onPressed: _calendarSettings,
-            icon: const Icon(LucideIcons.calendars, size: 18),
+            active: connected,
           );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -515,6 +529,18 @@ class _PlannerScreenState extends State<PlannerScreen>
             rangeStart.add(const Duration(days: 42)),
           ),
     ];
+    final taskCounts = <String, int>{};
+    for (final item in items) {
+      final scheduledAt = item.scheduledAt;
+      if (scheduledAt == null) continue;
+      final day = plannerDayString(plannerLocal(scheduledAt));
+      taskCounts.update(day, (count) => count + 1, ifAbsent: () => 1);
+    }
+    final useGlassAddButton =
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        !MediaQuery.highContrastOf(context);
+    final colors = AppColors.of(context);
+    const addIcon = Icon(Icons.add_rounded, size: 30);
     return Scaffold(
       backgroundColor: AppColors.of(context).canvas,
       appBar: const DashboardAppBar(accountTitle: 'Ежедневник'),
@@ -525,12 +551,29 @@ class _PlannerScreenState extends State<PlannerScreen>
               key: const Key('planner-add'),
               tooltip: tr(context, 'Добавить задачу'),
               shape: const CircleBorder(),
-              elevation: 2,
-              highlightElevation: 4,
+              elevation: useGlassAddButton ? 0 : 2,
+              focusElevation: useGlassAddButton ? 0 : null,
+              hoverElevation: useGlassAddButton ? 0 : null,
+              highlightElevation: useGlassAddButton ? 0 : 4,
+              disabledElevation: useGlassAddButton ? 0 : null,
               onPressed: state.isSaving ? null : () => _edit(),
-              backgroundColor: AppColors.accent,
-              foregroundColor: Colors.white,
-              child: const Icon(Icons.add_rounded, size: 30),
+              backgroundColor: useGlassAddButton
+                  ? Colors.transparent
+                  : AppColors.accent,
+              foregroundColor: useGlassAddButton
+                  ? (state.isSaving ? colors.muted : colors.ink)
+                  : Colors.white,
+              child: useGlassAddButton
+                  ? LiquidGlassContainer(
+                      shape: const LiquidGlassShape.circle(),
+                      tint: colors.accent.withValues(
+                        alpha: state.isSaving ? .12 : .30,
+                      ),
+                      child: const SizedBox.expand(
+                        child: Center(child: addIcon),
+                      ),
+                    )
+                  : addIcon,
             ),
       body: SafeArea(
         top: false,
@@ -545,12 +588,7 @@ class _PlannerScreenState extends State<PlannerScreen>
                   horizontal: AppSpacing.md,
                   vertical: 10,
                 ),
-                decoration: BoxDecoration(
-                  color: AppColors.of(context).canvas,
-                  border: Border(
-                    bottom: BorderSide(color: AppColors.of(context).border),
-                  ),
-                ),
+                decoration: BoxDecoration(color: AppColors.of(context).canvas),
                 child: _dateToolbar(google, items),
               ),
               if (state.status == PlannerStatus.loading ||
@@ -623,6 +661,7 @@ class _PlannerScreenState extends State<PlannerScreen>
                           children: [
                             PlannerDayWeekStrip(
                               selectedDate: _selectedDate,
+                              taskCounts: taskCounts,
                               onSelected: _selectDate,
                             ),
                             if (items.any(
@@ -672,6 +711,13 @@ class _PlannerScreenState extends State<PlannerScreen>
                               child: _view == _View.day
                                   ? PlannerDayAgenda(
                                       key: ValueKey('agenda-$_selectedDate'),
+                                      onTimedDragChanged: (dragging) {
+                                        if (mounted) {
+                                          setState(
+                                            () => _timedTaskDragging = dragging,
+                                          );
+                                        }
+                                      },
                                       selectedDate: _selectedDate,
                                       now: plannerNow(),
                                       items: items,
@@ -741,18 +787,21 @@ class _PlannerScreenState extends State<PlannerScreen>
     );
   }
 
+  bool _timedTaskDragging = false;
+
   Widget _allDayArea(List<PlannerItemModel> items) {
     final untimed = items
         .where(
           (item) =>
               item.scheduledAt == null &&
-              (item.plannedDate == null ||
-                  samePlannerDay(item.plannedDate!, _selectedDate)),
+              item.plannedDate != null &&
+              samePlannerDay(item.plannedDate!, _selectedDate),
         )
         .toList();
     if (_view != _View.day) {
       return untimed.isEmpty ? const SizedBox.shrink() : _unscheduled(untimed);
     }
+    if (untimed.isEmpty && !_timedTaskDragging) return const SizedBox.shrink();
     bool accepts(PlannerItemModel item) =>
         _cubit != null &&
         !_cubit!.state.isSaving &&
@@ -784,25 +833,20 @@ class _PlannerScreenState extends State<PlannerScreen>
           reminderMinutes: 0,
         );
       },
-      builder: (context, candidates, rejected) => ColoredBox(
-        color: candidates.isEmpty
-            ? Colors.transparent
-            : AppColors.of(context).accent.withValues(alpha: .12),
+      builder: (context, candidates, rejected) => Container(
+        margin: const EdgeInsets.only(top: 4, bottom: 4),
+        decoration: BoxDecoration(
+          color: candidates.isEmpty
+              ? Colors.transparent
+              : AppColors.of(context).accent.withValues(alpha: .12),
+          borderRadius: BorderRadius.circular(12),
+        ),
         child: untimed.isNotEmpty
             ? _unscheduled(untimed)
             : Container(
                 height: 44,
                 alignment: AlignmentDirectional.centerStart,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: candidates.isEmpty
-                          ? AppColors.of(context).border
-                          : AppColors.of(context).accent,
-                    ),
-                  ),
-                ),
                 child: Text(
                   tr(
                     context,
@@ -830,9 +874,7 @@ class _PlannerScreenState extends State<PlannerScreen>
     busyIds: _cubit?.state.isSaving == true
         ? items.map((item) => item.id).toSet()
         : _cubit?.state.busyIds ?? {},
-    onAssign: (item) =>
-        item.plannedDate == null ? _edit(item: item) : _assignTime(item),
-    onMenu: _itemMenu,
+    onEdit: (item) => _edit(item: item),
     onToggle: (item) => _cubit?.toggle(item),
   );
 
@@ -1372,20 +1414,15 @@ class _PlannerEditorState extends State<_PlannerEditor> {
   late TimeOfDay _time;
   late int _duration;
   late int _reminder;
-  ProjectTaskModel? _task;
-  InboxTaskModel? _inbox;
   String? _validation;
   String? _removeError;
   String? _saveError;
   bool _removing = false;
-  bool _picking = false;
   late bool _hasTime;
   @override
   void initState() {
     super.initState();
-    _title = TextEditingController(
-      text: widget.item?.title ?? _task?.title ?? _inbox?.title ?? '',
-    );
+    _title = TextEditingController(text: widget.item?.title ?? '');
     final scheduled = widget.item?.scheduledAt;
     final local = scheduled == null
         ? widget.initialDate
@@ -1406,69 +1443,6 @@ class _PlannerEditorState extends State<_PlannerEditor> {
     super.dispose();
   }
 
-  Future<void> _pickTask() async {
-    if (_picking) return;
-    FocusScope.of(context).unfocus();
-    setState(() => _picking = true);
-    List<ProjectTaskModel> tasks = [];
-    List<InboxTaskModel> inbox = [];
-    final errors = <String>[];
-    // Sources are read only after an explicit request to choose a task.
-    await Future.wait<void>([
-      () async {
-        if (!sl.isRegistered<MyTasksRepository>() ||
-            !sl.isRegistered<ProfileRepository>()) {
-          return;
-        }
-        try {
-          final profile = await sl<ProfileRepository>().getCurrentUser();
-          tasks = await sl<MyTasksRepository>().getTasks(
-            assigneeId: profile.id,
-          );
-        } catch (_) {
-          errors.add('Не удалось загрузить задачи проектов.');
-        }
-      }(),
-      () async {
-        if (!sl.isRegistered<InboxRepository>()) return;
-        try {
-          inbox = await sl<InboxRepository>().getInbox(archived: false);
-        } catch (_) {
-          errors.add('Не удалось загрузить Инбокс.');
-        }
-      }(),
-    ]);
-    if (!mounted) return;
-    setState(() => _picking = false);
-    if (errors.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        appSnackBar(
-          context: context,
-          tone: AppSnackBarTone.error,
-          content: Text(errors.join('\n')),
-        ),
-      );
-    }
-    final result = await showModalBottomSheet<Object>(
-      context: context,
-      useRootNavigator: true,
-      useSafeArea: true,
-      isScrollControlled: true,
-      backgroundColor: AppColors.of(context).canvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      builder: (_) => PlannerTaskPicker(tasks: tasks, inbox: inbox),
-    );
-    if (!mounted || result == null) return;
-    setState(() {
-      _task = result is ProjectTaskModel ? result : null;
-      _inbox = result is InboxTaskModel ? result : null;
-      _title.text = _task?.title ?? _inbox!.title;
-    });
-  }
-
   Future<void> _save() async {
     if (_title.text.trim().isEmpty) {
       setState(() => _validation = 'Введите название задачи');
@@ -1479,27 +1453,18 @@ class _PlannerEditorState extends State<_PlannerEditor> {
     final scheduled = _hasTime
         ? plannerInstant(_date, _time.hour, _time.minute)
         : null;
-    final success = _task != null || _inbox != null
-        ? await cubit.addTask(
-            projectId: _task?.projectId,
-            taskId: _task?.id,
-            inboxTaskId: _inbox?.id,
-            scheduledAt: scheduled,
-            plannedDate: _hasTime ? null : _date,
-            durationMinutes: _duration,
-          )
-        : await cubit.save(
-            item: widget.item,
-            reminderMinutes: widget.item == null
-                ? null
-                : _hasTime
-                ? _reminder
-                : 0,
-            title: _title.text,
-            scheduledAt: scheduled,
-            plannedDate: _hasTime ? null : _date,
-            durationMinutes: _duration,
-          );
+    final success = await cubit.save(
+      item: widget.item,
+      reminderMinutes: widget.item == null
+          ? null
+          : _hasTime
+          ? _reminder
+          : 0,
+      title: _title.text,
+      scheduledAt: scheduled,
+      plannedDate: _hasTime ? null : _date,
+      durationMinutes: _duration,
+    );
     if (mounted && success) Navigator.pop(context, true);
     if (mounted && !success) {
       setState(
@@ -1549,10 +1514,241 @@ class _PlannerEditorState extends State<_PlannerEditor> {
     }
   }
 
+  Widget _scheduleField(String label, Widget control) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Text(
+          tr(context, label),
+          style: Theme.of(
+            context,
+          ).textTheme.labelMedium?.copyWith(color: AppColors.of(context).muted),
+        ),
+      ),
+      const SizedBox(height: 4),
+      control,
+    ],
+  );
+
+  Widget _dateTimeFields(bool saving) {
+    final colors = Theme.of(context).colorScheme;
+    Widget tile(
+      String field,
+      IconData icon,
+      String label,
+      String value,
+      VoidCallback onTap,
+    ) => _scheduleField(
+      label,
+      Tooltip(
+        key: ValueKey('planner-editor-$field'),
+        message: tr(context, label),
+        child: TextButton(
+          onPressed: saving ? null : onTap,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            shape: const StadiumBorder(),
+            backgroundColor: AppColors.of(context).subtleSurface,
+            disabledBackgroundColor: AppColors.of(context).subtleSurface,
+            foregroundColor: AppColors.accent,
+            disabledForegroundColor: colors.onSurfaceVariant,
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 16),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  value,
+                  textAlign: TextAlign.start,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final date = tile(
+      'date',
+      LucideIcons.calendarDays,
+      'Дата',
+      MaterialLocalizations.of(context).formatCompactDate(_date),
+      _chooseDate,
+    );
+    if (!_hasTime) return SizedBox(width: double.infinity, child: date);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(flex: 3, child: date),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 2,
+          child: tile(
+            'time',
+            LucideIcons.clock,
+            'Время',
+            MaterialLocalizations.of(
+              context,
+            ).formatTimeOfDay(_time, alwaysUse24HourFormat: true),
+            _chooseTime,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _scheduleOption(
+    bool saving,
+    String key,
+    String label,
+    IconData icon,
+    int selected,
+    Map<int, String> choices,
+    ValueChanged<int> onSelected,
+  ) {
+    final colors = AppColors.of(context);
+    final color = saving ? colors.muted : AppColors.accent;
+    return _scheduleField(
+      label,
+      Tooltip(
+        key: ValueKey(key),
+        message: tr(context, label),
+        child: CupertinoButton(
+          padding: EdgeInsets.zero,
+          onPressed: saving
+              ? null
+              : () async {
+                  final value = await showAppWheelPicker<int>(
+                    context,
+                    initial: selected,
+                    title: label,
+                    doneKey: ValueKey('$key-done'),
+                    useRootNavigator: false,
+                    builder: (_, select) => AppChoiceWheel(
+                      initial: selected,
+                      choices: choices,
+                      onSelected: select,
+                    ),
+                  );
+                  if (mounted && value != null) onSelected(value);
+                },
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: ShapeDecoration(
+              shape: const StadiumBorder(),
+              color: colors.subtleSurface,
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    choices[selected]!,
+                    textAlign: TextAlign.start,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _durationField(bool saving) => _scheduleOption(
+    saving,
+    'planner-entry-duration',
+    'Длительность',
+    LucideIcons.timer,
+    _duration,
+    {
+      for (final value in ({
+        15,
+        30,
+        45,
+        60,
+        90,
+        120,
+        180,
+        _duration,
+      }.toList()..sort()))
+        value: tr(context, '{p0} мин', {'p0': value}),
+    },
+    (value) => setState(() => _duration = value),
+  );
+
+  Widget _reminderDurationFields(bool saving) {
+    final reminders = {
+      0: tr(context, 'Без напоминания'),
+      5: tr(context, 'За 5 минут'),
+      15: tr(context, 'За 15 минут'),
+      30: tr(context, 'За 30 минут'),
+      60: tr(context, 'За 1 час'),
+      120: tr(context, 'За 2 часа'),
+      1440: tr(context, 'За 1 день'),
+    };
+    String minutes(int value) => tr(context, '{p0} мин', {'p0': value});
+    reminders.putIfAbsent(_reminder, () => minutes(_reminder));
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 3,
+          child: _scheduleOption(
+            saving,
+            'planner-entry-reminder',
+            'Напоминание',
+            LucideIcons.bell,
+            _reminder,
+            reminders,
+            (value) => setState(() => _reminder = value),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(flex: 2, child: _durationField(saving)),
+      ],
+    );
+  }
+
+  Widget _saveButton(bool saving) => SizedBox(
+    width: double.infinity,
+    child: FilledButton.icon(
+      key: const Key('planner-editor-save'),
+      onPressed: saving ? null : _save,
+      style: FilledButton.styleFrom(
+        backgroundColor: AppColors.accent,
+        foregroundColor: AppColors.onAccent,
+        minimumSize: const Size(0, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+      icon: saving
+          ? SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            )
+          : const Icon(LucideIcons.save, size: 18),
+      label: Text(tr(context, saving ? 'Сохранение…' : 'Сохранить')),
+    ),
+  );
+
   Widget _entryView(PlannerItemModel item, PlannerState state, bool saving) {
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final neutral = dark ? const Color(0xFF242424) : const Color(0xFFF7F7F7);
     final fBase = dark ? FTheme.neutral.dark.touch : FTheme.neutral.light.touch;
     final source = item.inboxTaskId != null
         ? 'Инбокс'
@@ -1560,45 +1756,9 @@ class _PlannerEditorState extends State<_PlannerEditor> {
         ? 'Ежедневник'
         : item.projectName;
     Widget caption(String text) => Text(
-      text,
+      tr(context, text),
       style: GoogleFonts.inter(fontSize: 12, color: colors.onSurfaceVariant),
     );
-    Widget picker(Key key, String label, String value, VoidCallback action) =>
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            caption(label),
-            const SizedBox(height: 6),
-            Material(
-              color: neutral,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(
-                  color: colors.outlineVariant.withValues(alpha: .6),
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: key,
-                onTap: saving ? null : action,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 14,
-                  ),
-                  child: Text(
-                    value,
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: colors.onSurface,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
     return FTheme(
       data: FThemeData(
         touch: true,
@@ -1631,24 +1791,36 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                           before.isSaving != after.isSaving,
                       builder: (context, latest) {
                         final current = _currentEntry(latest) ?? item;
-                        return IconButton(
+                        return Tooltip(
                           key: const Key('planner-entry-complete'),
-                          tooltip: current.completed
+                          message: current.completed
                               ? tr(context, 'Вернуть в план')
                               : tr(context, 'Отметить выполненной'),
-                          onPressed: latest.isSaving || _removing
-                              ? null
-                              : () {
-                                  final cubit = context.read<PlannerCubit>();
-                                  unawaited(
-                                    cubit.toggle(
-                                      _currentEntry(cubit.state) ?? current,
-                                    ),
-                                  );
-                                },
-                          icon: TaskCompletionIndicator(
-                            completed: current.completed,
-                            size: 22,
+                          child: CupertinoButton(
+                            minimumSize: const Size.square(44),
+                            padding: EdgeInsets.zero,
+                            onPressed: latest.isSaving || _removing
+                                ? null
+                                : () {
+                                    final cubit = context.read<PlannerCubit>();
+                                    unawaited(
+                                      cubit.toggle(
+                                        _currentEntry(cubit.state) ?? current,
+                                      ),
+                                    );
+                                  },
+                            child: Semantics(
+                              checked: current.completed,
+                              child: Icon(
+                                current.completed
+                                    ? CupertinoIcons.check_mark_circled_solid
+                                    : CupertinoIcons.circle,
+                                color: current.completed
+                                    ? AppColors.success
+                                    : colors.outline,
+                                size: 24,
+                              ),
+                            ),
                           ),
                         );
                       },
@@ -1658,17 +1830,48 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          TextField(
-                            key: const Key('planner-editor-title'),
-                            controller: _title,
-                            readOnly: saving || !item.isStandalone,
-                            decoration: InputDecoration(
-                              hintText: tr(context, 'Введите название'),
-                              errorText: trn(context, _validation),
+                          if (item.isStandalone)
+                            CupertinoTextField(
+                              key: const Key('planner-editor-title'),
+                              controller: _title,
+                              readOnly: saving,
+                              placeholder: tr(context, 'Введите название'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              style: Theme.of(context).textTheme.bodyLarge,
+                              decoration: BoxDecoration(
+                                color: AppColors.of(context).subtleSurface,
+                                borderRadius: BorderRadius.circular(14),
+                                border: _validation == null
+                                    ? null
+                                    : Border.all(color: colors.error),
+                              ),
+                              minLines: 1,
+                              maxLines: 3,
+                            )
+                          else
+                            Text(
+                              item.title,
+                              key: const Key('planner-editor-title'),
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(
+                                    color: colors.onSurface,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                             ),
-                            minLines: 1,
-                            maxLines: 3,
-                          ),
+                          if (item.isStandalone && _validation != null)
+                            Semantics(
+                              liveRegion: true,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  tr(context, _validation!),
+                                  style: TextStyle(color: colors.error),
+                                ),
+                              ),
+                            ),
                           const SizedBox(height: 6),
                           caption(source),
                           if (item.creatorName?.trim().isNotEmpty == true)
@@ -1696,10 +1899,18 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                         ],
                       ),
                     ),
-                    IconButton(
-                      tooltip: tr(context, 'Закрыть'),
-                      onPressed: saving ? null : () => Navigator.pop(context),
-                      icon: const Icon(LucideIcons.x, size: 18),
+                    Tooltip(
+                      message: tr(context, 'Закрыть'),
+                      child: CupertinoButton(
+                        minimumSize: const Size.square(44),
+                        padding: EdgeInsets.zero,
+                        onPressed: saving ? null : () => Navigator.pop(context),
+                        child: Icon(
+                          CupertinoIcons.xmark_circle_fill,
+                          color: colors.onSurfaceVariant,
+                          size: 24,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -1714,149 +1925,26 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                     enabled: !saving && !latest.isSaving,
                   ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 18),
-                  child: Divider(height: 1),
-                ),
-                PlannerTimeMode(
-                  hasTime: _hasTime,
-                  onChanged: saving
-                      ? null
-                      : (value) => setState(() => _hasTime = value),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: picker(
-                        const Key('planner-editor-date'),
-                        'Дата задачи',
-                        '${_date.day.toString().padLeft(2, '0')}.${_date.month.toString().padLeft(2, '0')}.${_date.year}',
-                        _chooseDate,
-                      ),
+                    PlannerTimeMode(
+                      hasTime: _hasTime,
+                      onChanged: saving
+                          ? null
+                          : (value) => setState(() => _hasTime = value),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: picker(
-                        const Key('planner-editor-time'),
-                        'Время задачи',
-                        _hasTime
-                            ? '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}'
-                            : 'Весь день',
-                        _chooseTime,
-                      ),
-                    ),
+                    const SizedBox(height: 8),
+                    _dateTimeFields(saving),
+                    if (_hasTime) ...[
+                      const SizedBox(height: 8),
+                      _reminderDurationFields(saving),
+                    ],
                   ],
                 ),
-                if (_hasTime) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Icon(
-                        LucideIcons.bell,
-                        size: 20,
-                        color: colors.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<int>(
-                          key: const Key('planner-entry-reminder'),
-                          initialValue: _reminder,
-                          isExpanded: true,
-                          decoration: const InputDecoration(isDense: true),
-                          items:
-                              {
-                                    0: 'Без напоминания',
-                                    5: 'За 5 минут',
-                                    15: 'За 15 минут',
-                                    30: 'За 30 минут',
-                                    60: 'За 1 час',
-                                    120: 'За 2 часа',
-                                    1440: 'За 1 день',
-                                    if (![
-                                      0,
-                                      5,
-                                      15,
-                                      30,
-                                      60,
-                                      120,
-                                      1440,
-                                    ].contains(_reminder))
-                                      _reminder: 'За $_reminder мин',
-                                  }.entries
-                                  .map(
-                                    (entry) => DropdownMenuItem(
-                                      value: entry.key,
-                                      child: Text(
-                                        entry.value,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                          onChanged: saving
-                              ? null
-                              : (value) =>
-                                    setState(() => _reminder = value ?? 0),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(child: caption('Длительность')),
-                      const SizedBox(width: 12),
-                      SizedBox(
-                        width: 130,
-                        child: DropdownButtonFormField<int>(
-                          initialValue: _duration,
-                          isExpanded: true,
-                          decoration: const InputDecoration(isDense: true),
-                          items:
-                              ({
-                                    15,
-                                    30,
-                                    45,
-                                    60,
-                                    90,
-                                    120,
-                                    180,
-                                    _duration,
-                                  }.toList()..sort())
-                                  .map(
-                                    (value) => DropdownMenuItem(
-                                      value: value,
-                                      child: Text(
-                                        tr(context, "{p0} мин", {'p0': value}),
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                          onChanged: saving
-                              ? null
-                              : (value) =>
-                                    setState(() => _duration = value ?? 30),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
                 const SizedBox(height: 16),
-                FButton(
-                  key: const Key('planner-editor-save'),
-                  onPress: saving ? null : _save,
-                  child: Flexible(
-                    child: Text(
-                      saving
-                          ? tr(context, 'Сохранение…')
-                          : tr(context, 'Сохранить дату и время'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
+                _saveButton(saving),
                 if (_saveError != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
@@ -1869,28 +1957,8 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                       ),
                     ),
                   ),
-                if (item.isStandalone) ...[
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Divider(height: 1),
-                  ),
-                  BlocBuilder<PlannerCubit, PlannerState>(
-                    buildWhen: (before, after) =>
-                        _currentEntry(before) != _currentEntry(after) ||
-                        before.busyIds.contains(item.id) !=
-                            after.busyIds.contains(item.id) ||
-                        before.isSaving != after.isSaving,
-                    builder: (context, latest) => PlannerChecklistsPanel(
-                      item: _currentEntry(latest) ?? item,
-                      enabled:
-                          !saving &&
-                          !latest.isSaving &&
-                          !latest.busyIds.contains(item.id),
-                    ),
-                  ),
-                ],
                 if (!item.isStandalone && item.taskId != null)
-                  TextButton(
+                  TextButton.icon(
                     onPressed: saving
                         ? null
                         : () async {
@@ -1903,26 +1971,25 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                             );
                             if (!cubit.isClosed) await cubit.refresh();
                           },
-                    child: Text(tr(context, 'Открыть задачу проекта')),
+                    icon: const Icon(LucideIcons.externalLink, size: 16),
+                    label: Text(tr(context, 'Открыть задачу проекта')),
                   ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Divider(height: 1),
-                ),
+                const SizedBox(height: 4),
                 if (_removeError != null)
                   Text(
                     _removeError!,
                     key: const Key('planner-remove-error'),
                     style: TextStyle(color: colors.error),
                   ),
-                TextButton(
+                TextButton.icon(
                   key: const Key('planner-remove'),
                   onPressed: saving ? null : _remove,
                   style: TextButton.styleFrom(
-                    alignment: Alignment.centerLeft,
+                    alignment: Alignment.center,
                     foregroundColor: colors.error,
                   ),
-                  child: Text(
+                  icon: const Icon(LucideIcons.calendarMinus, size: 16),
+                  label: Text(
                     _removing
                         ? tr(context, 'Удаление…')
                         : tr(context, 'Убрать из ежедневника'),
@@ -1981,9 +2048,7 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    item == null
-                        ? tr(context, 'Добавить в ежедневник')
-                        : tr(context, 'Задача ежедневника'),
+                    tr(context, 'Добавить в ежедневник'),
                     style: GoogleFonts.inter(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
@@ -1994,11 +2059,7 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                     label: tr(context, 'Название'),
                     child: TextField(
                       controller: _title,
-                      readOnly:
-                          saving ||
-                          (item != null && !item.isStandalone) ||
-                          _task != null ||
-                          _inbox != null,
+                      readOnly: saving,
                       decoration: InputDecoration(
                         hintText: tr(context, 'Введите название'),
                         errorText: trn(context, _validation),
@@ -2007,150 +2068,21 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                       minLines: 1,
                     ),
                   ),
-                  if (item == null)
-                    TextButton.icon(
-                      onPressed: saving || _picking ? null : _pickTask,
-                      icon: const Icon(
-                        Icons.playlist_add,
-                        size: AppIconSizes.standard,
-                      ),
-                      label: Text(
-                        _picking
-                            ? tr(context, 'Загрузка…')
-                            : tr(context, 'Из проекта или Инбокса'),
-                      ),
-                    ),
-                  if (_task != null || _inbox != null)
-                    TextButton(
-                      onPressed: saving
-                          ? null
-                          : () => setState(() {
-                              _task = null;
-                              _inbox = null;
-                              _title.clear();
-                            }),
-                      child: Text(tr(context, 'Создать новую задачу')),
-                    ),
                   const SizedBox(height: 12),
-                  Material(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFF242424)
-                        : const Color(0xFFF7F7F7),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF3C3C3C)
-                            : const Color(0xFFE5E5E5),
-                      ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      key: const Key('planner-editor-date'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 4,
-                      ),
-                      leading: const Icon(
-                        LucideIcons.calendarDays,
-                        size: 19,
-                        color: AppColors.accent,
-                      ),
-                      title: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            tr(context, 'Дата'),
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            _heading(_date),
-                            style: GoogleFonts.inter(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              height: 1.3,
-                            ),
-                          ),
-                        ],
-                      ),
-                      trailing: Icon(
-                        LucideIcons.chevronDown,
-                        size: 16,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                      onTap: saving
-                          ? null
-                          : () async {
-                              final date = await showPlannerDatePicker(
-                                context: context,
-                                initialDate: _date,
-                              );
-                              if (date != null && mounted) {
-                                setState(() => _date = date);
-                              }
-                            },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
                   PlannerTimeMode(
                     hasTime: _hasTime,
                     onChanged: saving
                         ? null
                         : (value) => setState(() => _hasTime = value),
                   ),
+                  const SizedBox(height: 8),
+                  _dateTimeFields(saving),
                   if (_hasTime) ...[
-                    const SizedBox(height: 12),
-                    PlannerTimeField(
-                      key: const Key('planner-editor-time'),
-                      time: _time,
-                      onChanged: saving
-                          ? null
-                          : (time) => setState(() => _time = time),
-                    ),
-                    const SizedBox(height: 16),
-                    AppFormField(
-                      label: tr(context, 'Длительность'),
-                      child: DropdownButtonFormField<int>(
-                        isExpanded: true,
-                        initialValue: _duration,
-                        decoration: InputDecoration(
-                          hintText: tr(context, 'Выберите длительность'),
-                        ),
-                        items:
-                            ({15, 30, 45, 60, 90, 120, 180, _duration}.toList()
-                                  ..sort())
-                                .map(
-                                  (minutes) => DropdownMenuItem(
-                                    value: minutes,
-                                    child: Text(
-                                      tr(context, "{p0} мин", {'p0': minutes}),
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                        onChanged: saving
-                            ? null
-                            : (value) => setState(() => _duration = value!),
-                      ),
-                    ),
+                    const SizedBox(height: 8),
+                    _durationField(saving),
                   ],
                   const SizedBox(height: 20),
-                  AppFormButton(
-                    key: const Key('planner-editor-save'),
-                    onPressed: saving ? null : _save,
-                    child: Text(
-                      saving
-                          ? tr(context, 'Сохранение…')
-                          : tr(context, 'Сохранить'),
-                    ),
-                  ),
+                  _saveButton(saving),
                   if (item?.taskId != null)
                     TextButton(
                       onPressed: saving
@@ -2181,16 +2113,19 @@ class _PlannerEditorState extends State<_PlannerEditor> {
                       ),
                     ),
                   if (item != null)
-                    TextButton(
+                    TextButton.icon(
                       key: const Key('planner-remove'),
                       onPressed: saving || state.busyIds.contains(item.id)
                           ? null
                           : _remove,
-                      child: Text(
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.of(context).error,
+                      ),
+                      icon: const Icon(LucideIcons.calendarMinus, size: 16),
+                      label: Text(
                         _removing
                             ? tr(context, 'Удаление…')
                             : tr(context, 'Убрать из ежедневника'),
-                        style: TextStyle(color: AppColors.of(context).error),
                       ),
                     ),
                 ],

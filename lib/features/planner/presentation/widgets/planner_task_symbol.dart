@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/widgets/task_completion_indicator.dart';
 import '../../data/models/planner_item_model.dart';
-import '../../domain/repositories/task_icon_repository.dart';
-import '../cubit/planner_cubit.dart';
 
 const plannerTaskSymbols = {
   'alarm': (icon: LucideIcons.alarmClock, color: Color(0xFFE7A09B)),
@@ -21,10 +18,73 @@ const plannerTaskSymbols = {
   'meal': (icon: LucideIcons.utensils, color: Color(0xFFBC956C)),
   'travel': (icon: LucideIcons.plane, color: Color(0xFF6B9AA7)),
   'home': (icon: LucideIcons.house, color: Color(0xFF8E9B72)),
+  'email': (icon: LucideIcons.mail, color: Color(0xFF637FB0)),
+  'message': (icon: LucideIcons.messageCircle, color: Color(0xFF6386A7)),
+  'video': (icon: LucideIcons.video, color: Color(0xFF826BB1)),
+  'presentation': (icon: LucideIcons.presentation, color: Color(0xFFA86983)),
+  'analytics': (icon: LucideIcons.chartNoAxesColumn, color: Color(0xFF6585AE)),
+  'finance': (icon: LucideIcons.wallet, color: Color(0xFF5F8F75)),
+  'budget': (icon: LucideIcons.calculator, color: Color(0xFF668578)),
+  'bank': (icon: LucideIcons.landmark, color: Color(0xFF7186AB)),
+  'contract': (icon: LucideIcons.fileSignature, color: Color(0xFF9A795C)),
+  'tax': (icon: LucideIcons.receipt, color: Color(0xFFA88159)),
+  'delivery': (icon: LucideIcons.truck, color: Color(0xFF8F7D63)),
+  'groceries': (icon: LucideIcons.shoppingBasket, color: Color(0xFF819457)),
+  'cooking': (icon: LucideIcons.cookingPot, color: Color(0xFFAA7759)),
+  'water': (icon: LucideIcons.droplet, color: Color(0xFF5D8FB6)),
+  'health': (icon: LucideIcons.heartPulse, color: Color(0xFFAE6270)),
+  'medicine': (icon: LucideIcons.pill, color: Color(0xFFAC7485)),
+  'dentist': (icon: LucideIcons.stethoscope, color: Color(0xFF7891AC)),
+  'sleep': (icon: LucideIcons.moon, color: Color(0xFF777BB0)),
+  'meditation': (icon: LucideIcons.brain, color: Color(0xFF937BB1)),
+  'run': (icon: LucideIcons.footprints, color: Color(0xFF6C946C)),
+  'swim': (icon: LucideIcons.waves, color: Color(0xFF518FAD)),
+  'sport': (icon: LucideIcons.trophy, color: Color(0xFFAE8D4B)),
+  'car': (icon: LucideIcons.car, color: Color(0xFF6B859C)),
+  'train': (icon: LucideIcons.trainFront, color: Color(0xFF687EAC)),
+  'transit': (icon: LucideIcons.bus, color: Color(0xFF698C85)),
+  'fuel': (icon: LucideIcons.fuel, color: Color(0xFFAA8C54)),
+  'map': (icon: LucideIcons.mapPin, color: Color(0xFFA57383)),
+  'hotel': (icon: LucideIcons.bedDouble, color: Color(0xFF807BAB)),
+  'passport': (icon: LucideIcons.idCard, color: Color(0xFF7487A7)),
+  'cleaning': (icon: LucideIcons.sparkles, color: Color(0xFF6B9690)),
+  'laundry': (icon: LucideIcons.washingMachine, color: Color(0xFF608EB0)),
+  'repair': (icon: LucideIcons.wrench, color: Color(0xFF8E8176)),
+  'garden': (icon: LucideIcons.sprout, color: Color(0xFF749969)),
+  'pet': (icon: LucideIcons.pawPrint, color: Color(0xFFA98262)),
+  'family': (icon: LucideIcons.heartHandshake, color: Color(0xFFA97891)),
+  'childcare': (icon: LucideIcons.baby, color: Color(0xFFAA7A87)),
+  'gift': (icon: LucideIcons.gift, color: Color(0xFFA16D91)),
+  'birthday': (icon: LucideIcons.cake, color: Color(0xFFAD718A)),
+  'music': (icon: LucideIcons.music, color: Color(0xFF8E76B2)),
+  'photo': (icon: LucideIcons.camera, color: Color(0xFF7A82A3)),
+  'movie': (icon: LucideIcons.film, color: Color(0xFF8980A9)),
+  'art': (icon: LucideIcons.palette, color: Color(0xFFA773A2)),
+  'reading': (icon: LucideIcons.bookMarked, color: Color(0xFF7F8AA1)),
+  'language': (icon: LucideIcons.languages, color: Color(0xFF7D82AC)),
+  'research': (icon: LucideIcons.flaskConical, color: Color(0xFF608E96)),
+  'interview': (icon: LucideIcons.briefcaseBusiness, color: Color(0xFF8B7B9B)),
+  'bug': (icon: LucideIcons.bug, color: Color(0xFFAE7074)),
+  'security': (icon: LucideIcons.shieldCheck, color: Color(0xFF668F80)),
+  'deploy': (icon: LucideIcons.rocket, color: Color(0xFF8A79AB)),
+  'database': (icon: LucideIcons.database, color: Color(0xFF638A9F)),
+  'design': (icon: LucideIcons.penTool, color: Color(0xFF9A76A0)),
+  'print': (icon: LucideIcons.printer, color: Color(0xFF74869C)),
+  'package': (icon: LucideIcons.package, color: Color(0xFFA28769)),
+  'deadline': (icon: LucideIcons.calendarClock, color: Color(0xFFAD786E)),
   'task': (icon: LucideIcons.listTodo, color: Color(0xFF8A93A2)),
 };
 
+const _plannerSourceSymbols = {
+  'board-task': (icon: LucideIcons.listChecks, color: Color(0xFF8A93A2)),
+  'inbox': (icon: LucideIcons.inbox, color: Color(0xFF8A93A2)),
+  'checklist': (icon: LucideIcons.squareCheckBig, color: Color(0xFF8A93A2)),
+};
+
 const plannerIconLabels = {
+  'board-task': 'Задачи',
+  'inbox': 'Inbox',
+  'checklist': 'Чек-лист',
   'alarm': 'Будильник',
   'exercise': 'Тренировка',
   'shower': 'Душ',
@@ -39,18 +99,155 @@ const plannerIconLabels = {
   'meal': 'Еда',
   'travel': 'Поездка',
   'home': 'Дом',
+  'email': 'Почта',
+  'message': 'Сообщение',
+  'video': 'Видеозвонок',
+  'presentation': 'Презентация',
+  'analytics': 'Аналитика',
+  'finance': 'Оплата',
+  'budget': 'Бюджет',
+  'bank': 'Банк',
+  'contract': 'Договор',
+  'tax': 'Налоги',
+  'delivery': 'Доставка',
+  'groceries': 'Продукты',
+  'cooking': 'Готовка',
+  'water': 'Вода',
+  'health': 'Здоровье',
+  'medicine': 'Лекарства',
+  'dentist': 'Стоматолог',
+  'sleep': 'Сон',
+  'meditation': 'Медитация',
+  'run': 'Бег и прогулка',
+  'swim': 'Плавание',
+  'sport': 'Соревнования',
+  'car': 'Машина',
+  'train': 'Поезд',
+  'transit': 'Автобус',
+  'fuel': 'Заправка',
+  'map': 'Адрес',
+  'hotel': 'Отель',
+  'passport': 'Документы для поездки',
+  'cleaning': 'Уборка',
+  'laundry': 'Стирка',
+  'repair': 'Ремонт',
+  'garden': 'Сад и растения',
+  'pet': 'Питомцы',
+  'family': 'Семья',
+  'childcare': 'Дети',
+  'gift': 'Подарок',
+  'birthday': 'День рождения',
+  'music': 'Музыка',
+  'photo': 'Фотография',
+  'movie': 'Кино',
+  'art': 'Рисование',
+  'reading': 'Чтение',
+  'language': 'Языки',
+  'research': 'Исследование',
+  'interview': 'Собеседование',
+  'bug': 'Исправление ошибки',
+  'security': 'Безопасность',
+  'deploy': 'Деплой',
+  'database': 'База данных',
+  'design': 'Дизайн',
+  'print': 'Печать',
+  'package': 'Упаковка',
+  'deadline': 'Срок',
   'task': 'Задача',
 };
 
-({IconData icon, Color color}) plannerTaskSymbol(
-  BuildContext context,
-  PlannerItemModel item,
-) {
-  final automatic = context.select<PlannerCubit?, String?>(
-    (cubit) => cubit?.state.taskIcons[plannerIconTitle(item.title)],
+const plannerIconLabelsKk = {
+  'board-task': 'Тапсырмалар',
+  'inbox': 'Inbox',
+  'checklist': 'Чек-парақ',
+  'alarm': 'Оятқыш',
+  'exercise': 'Жаттығу',
+  'shower': 'Душ',
+  'coffee': 'Кофе',
+  'bike': 'Велосипед',
+  'call': 'Қоңырау',
+  'meeting': 'Кездесу',
+  'code': 'Код',
+  'document': 'Құжат',
+  'study': 'Оқу',
+  'shopping': 'Сауда',
+  'meal': 'Тамақ',
+  'travel': 'Сапар',
+  'home': 'Үй',
+  'task': 'Тапсырма',
+  'email': 'Электрондық пошта',
+  'message': 'Хабарлама',
+  'video': 'Бейнеқоңырау',
+  'presentation': 'Таныстырылым',
+  'analytics': 'Талдау',
+  'finance': 'Төлем',
+  'budget': 'Бюджет',
+  'bank': 'Банк',
+  'contract': 'Келісімшарт',
+  'tax': 'Салық',
+  'delivery': 'Жеткізу',
+  'groceries': 'Азық-түлік',
+  'cooking': 'Ас әзірлеу',
+  'water': 'Су',
+  'health': 'Денсаулық',
+  'medicine': 'Дәрі',
+  'dentist': 'Тіс дәрігері',
+  'sleep': 'Ұйқы',
+  'meditation': 'Медитация',
+  'run': 'Жүгіру және серуен',
+  'swim': 'Жүзу',
+  'sport': 'Жарыс',
+  'car': 'Көлік',
+  'train': 'Пойыз',
+  'transit': 'Автобус',
+  'fuel': 'Жанармай',
+  'map': 'Мекенжай',
+  'hotel': 'Қонақүй',
+  'passport': 'Жол құжаттары',
+  'cleaning': 'Тазалық',
+  'laundry': 'Кір жуу',
+  'repair': 'Жөндеу',
+  'garden': 'Бақ және өсімдіктер',
+  'pet': 'Үй жануарлары',
+  'family': 'Отбасы',
+  'childcare': 'Балалар',
+  'gift': 'Сыйлық',
+  'birthday': 'Туған күн',
+  'music': 'Музыка',
+  'photo': 'Фотосурет',
+  'movie': 'Кино',
+  'art': 'Сурет салу',
+  'reading': 'Кітап оқу',
+  'language': 'Тілдер',
+  'research': 'Зерттеу',
+  'interview': 'Сұхбат',
+  'bug': 'Қатені түзету',
+  'security': 'Қауіпсіздік',
+  'deploy': 'Жариялау',
+  'database': 'Дерекқор',
+  'design': 'Дизайн',
+  'print': 'Басып шығару',
+  'package': 'Қаптама',
+  'deadline': 'Мерзім',
+};
+
+final _iconColorPattern = RegExp(r'^#[0-9a-fA-F]{6}$');
+
+({IconData icon, Color color})? plannerTaskSymbol(PlannerItemModel item) {
+  if (item.icon == null) {
+    return (icon: LucideIcons.circleDot, color: const Color(0xFF8A93A2));
+  }
+  final symbol =
+      _plannerSourceSymbols[item.icon] ?? plannerTaskSymbols[item.icon];
+  if (symbol == null) return null;
+  final color = item.iconColor;
+  if (color == null || !_iconColorPattern.hasMatch(color)) {
+    return symbol;
+  }
+  return (
+    icon: symbol.icon,
+    color: Color(0xFF000000 | int.parse(color.substring(1), radix: 16)),
   );
-  return plannerTaskSymbols[item.icon ?? automatic] ??
-      plannerTaskSymbols['task']!;
 }
 
 class PlannerTaskSymbol extends StatelessWidget {
@@ -68,7 +265,7 @@ class PlannerTaskSymbol extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final symbol = plannerTaskSymbol(context, item);
+    final symbol = plannerTaskSymbol(item);
     if (busy || item.completed) {
       return TaskCompletionIndicator(
         completed: item.completed,
@@ -76,6 +273,7 @@ class PlannerTaskSymbol extends StatelessWidget {
         size: size,
       );
     }
+    if (symbol == null) return const SizedBox.shrink();
     return Icon(
       symbol.icon,
       size: size,

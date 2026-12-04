@@ -652,7 +652,7 @@ void main() {
     );
     expect(
       input.controller!.text,
-      'Помоги найти информацию в рабочем пространстве: ',
+      'Помоги найти информацию в workspace: ',
     );
     expect(cubit.state.messages, isEmpty);
     expect(tester.takeException(), isNull);

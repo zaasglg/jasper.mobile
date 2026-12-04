@@ -353,7 +353,7 @@ class _ArchiveBody extends StatelessWidget {
                   )
                 : tr(
                     context,
-                    'Архивированные пространства появятся здесь. Их можно восстановить или удалить навсегда.',
+                    'Архивированные workspace появятся здесь. Их можно восстановить или удалить навсегда.',
                   ),
             actionLabel: state.error != null ? tr(context, 'Повторить') : null,
             onAction: state.error != null ? () => unawaited(onRetry()) : null,

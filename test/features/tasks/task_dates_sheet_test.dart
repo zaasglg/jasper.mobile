@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/features/tasks/presentation/widgets/task_dates_sheet.dart';
@@ -76,14 +77,12 @@ void main() {
       await tester.ensureVisible(edit);
       await tester.tap(edit);
       await tester.pumpAndSettle();
-      expect(find.byType(TimePickerDialog), findsOneWidget);
-      final inputs = find.byType(TextField);
-      await tester.enterText(inputs.at(0), '21');
-      await tester.enterText(inputs.at(1), '43');
+      expect(find.byType(CupertinoDatePicker), findsOneWidget);
+      tester
+          .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
+          .onDateTimeChanged(DateTime(2026, 11, 15, 21, 43));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Готово'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Готово'));
+      await tester.tap(find.byKey(const Key('app-time-done')));
       await tester.pumpAndSettle();
       expect(find.text('21:43 · Изменить'), findsOneWidget);
       await tester.tap(find.text('Сохранить'));

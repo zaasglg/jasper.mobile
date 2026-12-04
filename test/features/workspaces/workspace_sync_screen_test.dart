@@ -117,7 +117,7 @@ void main() {
       addTearDown(router.dispose);
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       await tester.pumpAndSettle();
-      expect(find.text('Создайте первое пространство'), findsOneWidget);
+      expect(find.text('Создайте первое workspace'), findsOneWidget);
       expect(find.byType(AppBottomNavigation), findsNothing);
       expect(tabBuilds, 0);
       expect(projects.loads, 0);
@@ -136,6 +136,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Workspace data'), findsOneWidget);
       expect(find.byType(AppBottomNavigation), findsOneWidget);
+      final shellScaffold = tester.widget<Scaffold>(
+        find.byKey(MainShell.scaffoldKey),
+      );
+      expect(shellScaffold.extendBody, isFalse);
       expect(projects.loads, 1);
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);

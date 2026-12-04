@@ -8,7 +8,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../data/repositories/project_repository_impl.dart';
+import '../../domain/exceptions/project_exception.dart';
 import '../../domain/repositories/project_repository.dart';
 import '../../domain/repositories/project_task_repository.dart';
 import 'projects_state.dart';
@@ -57,6 +57,9 @@ class ProjectsCubit extends Cubit<ProjectsState> {
     final source = all.where((p) => p.id == id).firstOrNull;
     if (source == null || source.workspaceId != move.workspaceId) {
       return 'Проект больше недоступен.';
+    }
+    if (source.parentId != null || move.parentId != null) {
+      return 'Можно менять порядок только основных проектов.';
     }
     final targetId = move.anchorId ?? move.parentId;
     if (targetId != null) {

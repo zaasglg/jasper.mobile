@@ -239,7 +239,7 @@ class _DashboardActivityWidgetState extends State<DashboardActivityWidget> {
                           text: type == 'USER_LOGIN'
                               ? (name.isEmpty ? 'Пользователь' : '')
                               : text.isEmpty
-                              ? tr(context, 'Событие рабочего пространства')
+                              ? tr(context, 'Событие workspace')
                               : text,
                         ),
                         if (displayId.isNotEmpty)

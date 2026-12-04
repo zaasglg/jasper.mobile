@@ -2,6 +2,7 @@ import 'package:jospar/core/localization/app_translations.dart';
 import '../data/models/chat_message_preview_model.dart';
 import '../data/models/chat_message_model.dart';
 import 'package:flutter/widgets.dart';
+import 'chat_display_text.dart';
 
 class MessengerListStrings {
   const MessengerListStrings(this.kk);
@@ -10,11 +11,14 @@ class MessengerListStrings {
   );
   final bool kk;
   String folder(String name) => switch (name) {
+    'calls' => kk ? 'Қоңыраулар' : 'Звонки',
+    'participants' => kk ? 'Қатысушылар' : 'Участники',
     'channels' => AppTranslations.translate('Каналы', kk ? 'kk' : 'ru'),
     'people' => AppTranslations.translate('Личные', kk ? 'kk' : 'ru'),
-    _ => AppTranslations.translate('Все чаты', kk ? 'kk' : 'ru'),
+    _ => AppTranslations.translate('Сообщения', kk ? 'kk' : 'ru'),
   };
   String preview(ChatMessagePreviewModel message, {required bool isChannel}) {
+    final text = chatDisplayText(message.text);
     final body = switch (message.kind) {
       ChatMessageKind.audio => AppTranslations.translate(
         'Голосовое сообщение',
@@ -33,9 +37,9 @@ class MessengerListStrings {
         kk ? 'kk' : 'ru',
       ),
       _ =>
-        message.text.isEmpty || message.text.startsWith('data:')
+        text.isEmpty || text.startsWith('data:')
             ? (AppTranslations.translate('Сообщение', kk ? 'kk' : 'ru'))
-            : message.text,
+            : text,
     };
     final author = message.isOwn
         ? (AppTranslations.translate('Вы', kk ? 'kk' : 'ru'))

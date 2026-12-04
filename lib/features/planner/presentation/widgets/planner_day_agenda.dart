@@ -24,6 +24,7 @@ class PlannerDayAgenda extends StatefulWidget {
     this.onMenu,
     this.onSchedule,
     this.onResize,
+    this.onTimedDragChanged,
     this.enableUntimedDrag = false,
     this.hasUntimedPlans = false,
     super.key,
@@ -35,6 +36,7 @@ class PlannerDayAgenda extends StatefulWidget {
   final ValueChanged<PlannerItemModel> onEdit, onToggle;
   final ValueChanged<PlannerItemModel>? onMenu;
   final bool hasUntimedPlans;
+  final ValueChanged<bool>? onTimedDragChanged;
   final bool enableUntimedDrag;
   final Future<bool> Function(PlannerItemModel item, int durationMinutes)?
   onResize;
@@ -62,12 +64,14 @@ class _PlannerDayAgendaState extends State<PlannerDayAgenda> {
       (_scroll.hasClients && (_scroll.offset - _timedDragScroll).abs() > 1);
 
   void _startTimedDrag(Offset origin, double anchorY) {
+    widget.onTimedDragChanged?.call(true);
     _timedDragOrigin = origin;
     _timedDragAnchorY = anchorY;
     _timedDragScroll = _scroll.hasClients ? _scroll.offset : 0;
   }
 
   void _endTimedDrag() {
+    widget.onTimedDragChanged?.call(false);
     _timedDragOrigin = null;
     _timedDragAnchorY = 0;
     _clearDrag();
@@ -620,7 +624,7 @@ class _DayTask extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final symbol = plannerTaskSymbol(context, item);
+    final symbol = plannerTaskSymbol(item);
     final displayId = item.task?.displayId.trim() ?? '';
     final identifier = item.taskId == null
         ? ''
@@ -713,7 +717,9 @@ class _DayTask extends StatelessWidget {
         SizedBox(
           width: 42,
           child: Material(
-            color: item.external ? const Color(0xFF6886A5) : symbol.color,
+            color: item.external
+                ? const Color(0xFF6886A5)
+                : symbol?.color ?? Colors.transparent,
             borderRadius: BorderRadius.circular(999),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -800,7 +806,8 @@ class _DayTask extends StatelessWidget {
                       onPointerCancel: (_) => onResizeCancel?.call(),
                       child: GestureDetector(
                         key: ValueKey('planner-resize-${item.id}'),
-                        behavior: HitTestBehavior.opaque,
+                        // Keep taps on a compact card reaching the card itself.
+                        behavior: HitTestBehavior.translucent,
                         dragStartBehavior: DragStartBehavior.down,
                         onVerticalDragStart: onResizeStart,
                         onVerticalDragUpdate: onResizeUpdate,

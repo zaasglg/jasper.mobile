@@ -13,24 +13,18 @@ ProjectMove? projectMove(
   ProjectModel target,
   String placement,
 ) {
-  if (!const ['inside', 'before', 'after'].contains(placement) ||
+  if (!const ['before', 'after'].contains(placement) ||
+      source.parentId != null ||
+      target.parentId != null ||
       source.id == target.id ||
       source.workspaceId != target.workspaceId) {
     return null;
   }
-  final inside = placement == 'inside';
-  final parent = inside ? target.id : target.parentId;
-  if (parent == source.id ||
-      (parent != null && source.children.isNotEmpty) ||
-      (inside && target.parentId != null) ||
-      projectDescendants(source).any((child) => child.id == parent)) {
-    return null;
-  }
   return (
     workspaceId: source.workspaceId,
-    parentId: parent,
-    anchorId: inside ? null : target.id,
-    placement: inside ? 'append' : placement,
+    parentId: null,
+    anchorId: target.id,
+    placement: placement,
   );
 }
 

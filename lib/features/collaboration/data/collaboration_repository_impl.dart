@@ -111,9 +111,15 @@ class CollaborationRepositoryImpl implements CollaborationRepository {
   @override
   Future<List<SpaceMember>> members(SpaceKind kind, String id) =>
       _request(() async {
-        final data = (await dio.get<dynamic>(
-          '${kind.path}/${Uri.encodeComponent(id)}/members',
-        )).data;
+        final path = '${kind.path}/${Uri.encodeComponent(id)}';
+        if (kind == SpaceKind.workspace) {
+          try {
+            return await _workspacePeople(path);
+          } on DioException catch (error) {
+            if (error.response?.statusCode != 404) rethrow;
+          }
+        }
+        final data = (await dio.get<dynamic>('$path/members')).data;
         final members = _list(
           data,
           (json) => SpaceMemberDto.fromJson(json).toEntity(),
@@ -144,6 +150,47 @@ class CollaborationRepositoryImpl implements CollaborationRepository {
         }
         return members;
       });
+  Future<List<SpaceMember>> _workspacePeople(String path) async {
+    const limit = 50;
+    final people = <SpaceMember>[];
+    final tabs = ['members', 'guests'];
+    for (var index = 0; index < tabs.length; index++) {
+      final tab = tabs[index];
+      for (var page = 1; ; page++) {
+        final data = _object(
+          (await dio.get<dynamic>(
+            '$path/people',
+            queryParameters: {'tab': tab, 'page': page, 'limit': limit},
+          )).data,
+        );
+        final rows = _list(
+          data['items'],
+          (json) => SpaceMemberDto.fromJson({
+            ...json,
+            'lastActiveAt': json['lastOnlineAt'],
+            'isWorkspaceOwner':
+                tab == 'members' &&
+                data['ownerId'] != null &&
+                json['id'] == data['ownerId'],
+            if (tab == 'guests') 'access': 'GUEST',
+            if (tab == 'invitations') 'access': 'INVITATION',
+          }).toEntity(),
+        );
+        people.addAll(rows);
+        final total = data['total'];
+        if (rows.length < limit || (total is num && page * limit >= total)) {
+          final counts = data['counts'];
+          final invitations = counts is Map ? counts['invitations'] : null;
+          if (tab == 'members' && invitations is num && invitations > 0) {
+            tabs.add('invitations');
+          }
+          break;
+        }
+      }
+    }
+    return people;
+  }
+
   @override
   Future<List<SpaceMember>> candidates(String workspaceId) => _request(
     () async => _list(

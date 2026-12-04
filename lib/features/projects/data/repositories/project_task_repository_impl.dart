@@ -2,8 +2,8 @@ import '../../domain/entities/project_task_model.dart';
 import '../models/project_task_dto.dart';
 import 'package:dio/dio.dart';
 
+import '../../domain/exceptions/project_exception.dart';
 import '../../domain/repositories/project_task_repository.dart';
-import 'project_repository_impl.dart';
 
 class ProjectTaskRepositoryImpl implements ProjectTaskRepository {
   const ProjectTaskRepositoryImpl(this._dio);

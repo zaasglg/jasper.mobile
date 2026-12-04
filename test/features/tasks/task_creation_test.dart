@@ -185,7 +185,7 @@ void main() {
     },
   );
   test(
-    'options parse real workspace membership and do not expose another project',
+    'options parse project membership and do not expose another project',
     () async {
       final adapter = CreationAdapter();
       final repository = TaskCreationRepositoryImpl(
@@ -248,9 +248,6 @@ class CreationFakeRepository implements TaskCreationRepository {
       end: null,
     ),
   ];
-  @override
-  Future<List<TaskAssigneeModel>> members(String workspaceId) async =>
-      defaultOptions.members;
   @override
   Future<TaskCreationOptions> options(
     String workspaceId,
@@ -317,7 +314,7 @@ class CreationAdapter implements HttpClientAdapter {
       data = [
         {'id': 'e', 'name': 'Строительство'},
       ];
-    } else if (options.path.endsWith('/members')) {
+    } else if (options.path == 'projects/p/members') {
       data = {
         'members': [
           {

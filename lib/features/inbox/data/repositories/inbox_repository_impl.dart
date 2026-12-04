@@ -1,13 +1,21 @@
+import 'dart:convert';
+import '../../domain/entities/inbox_attachment.dart';
+import '../../domain/repositories/inbox_attachments_repository.dart';
 import '../../domain/entities/inbox_task_detail.dart';
 import 'package:dio/dio.dart';
 
+import '../../domain/exceptions/inbox_exception.dart';
 import '../../domain/repositories/inbox_repository.dart';
 import '../../domain/entities/inbox_task_model.dart';
 import '../models/inbox_task_dto.dart';
 import '../models/inbox_task_detail_dto.dart';
 
-class InboxRepositoryImpl implements InboxRepository, InboxActionsRepository {
-  const InboxRepositoryImpl(this._dio);
+class InboxRepositoryImpl
+    implements
+        InboxRepository,
+        InboxActionsRepository,
+        InboxAttachmentsRepository {
+  InboxRepositoryImpl(this._dio);
 
   final Dio _dio;
 
@@ -20,6 +28,145 @@ class InboxRepositoryImpl implements InboxRepository, InboxActionsRepository {
             ? 'Нет подключения к интернету.'
             : 'Не удалось сохранить изменения задачи. Попробуйте ещё раз.',
       );
+    }
+  }
+
+  final Set<String> _fileWrites = {};
+  Map<String, dynamic> _object(dynamic value) {
+    if (value is Map && value['data'] is Map) value = value['data'];
+    if (value is! Map) {
+      throw const InboxException('Сервер вернул некорректную задачу.');
+    }
+    return Map<String, dynamic>.from(value);
+  }
+
+  Map<String, dynamic> _detail(Map<String, dynamic> task) {
+    dynamic detail = task['detail'];
+    if (detail is String) detail = jsonDecode(detail);
+    return detail is Map ? Map<String, dynamic>.from(detail) : {};
+  }
+
+  void _validate(List<InboxAttachment> files) {
+    for (final file in files) {
+      if (file.id.isEmpty ||
+          file.name.isEmpty ||
+          file.size <= 0 ||
+          file.size > InboxAttachment.maxBytes ||
+          !file.dataUrl.startsWith('data:')) {
+        throw const InboxException('Выберите непустой файл размером до 10 МБ.');
+      }
+      try {
+        final uri = UriData.parse(file.dataUrl);
+        final length = uri.contentAsBytes().length;
+        if (!uri.isBase64 ||
+            length != file.size ||
+            length > InboxAttachment.maxBytes) {
+          throw const InboxException(
+            'Данные вложения повреждены. Выберите файл заново.',
+          );
+        }
+      } on FormatException {
+        throw const InboxException(
+          'Данные вложения повреждены. Выберите файл заново.',
+        );
+      }
+    }
+  }
+
+  void _validateBody(Map<String, dynamic> body) {
+    if (utf8.encode(jsonEncode(body)).length > 50 * 1024 * 1024) {
+      throw const InboxException(
+        'Слишком большой общий размер вложений. Уберите часть файлов.',
+      );
+    }
+  }
+
+  @override
+  Future<void> createWithFiles(
+    String title,
+    List<InboxAttachment> files,
+  ) async {
+    _validate(files);
+    final body = {
+      'title': title.trim(),
+      'detail': {'files': files.map((file) => file.toJson()).toList()},
+    };
+    _validateBody(body);
+    await _action(() => _dio.post<dynamic>('inbox', data: body));
+  }
+
+  @override
+  Future<InboxTaskModel> addFiles(String taskId, List<InboxAttachment> files) {
+    _validate(files);
+    return _changeFiles(taskId, add: files);
+  }
+
+  @override
+  Future<InboxTaskModel> removeFile(String taskId, String fileId) =>
+      _changeFiles(taskId, removeId: fileId);
+  Future<InboxTaskModel> _changeFiles(
+    String taskId, {
+    List<InboxAttachment> add = const [],
+    String? removeId,
+  }) async {
+    if (!_fileWrites.add(taskId)) {
+      throw const InboxException('Вложения уже сохраняются.');
+    }
+    final path = 'inbox/${Uri.encodeComponent(taskId)}';
+    try {
+      final task = _object((await _dio.get<dynamic>(path)).data);
+      final detail = _detail(task);
+      final existing = detail['files'] is List
+          ? List<dynamic>.from(detail['files'])
+          : <dynamic>[];
+      final ids = existing.whereType<Map>().map((file) => file['id']).toSet();
+      final missing = add.where((file) => !ids.contains(file.id)).toList();
+      if (removeId == null && missing.isEmpty) {
+        return InboxTaskDto.fromJson(task).toEntity();
+      }
+      detail['files'] = [
+        for (final file in existing)
+          if (file is! Map || file['id'] != removeId) file,
+        ...missing.map((file) => file.toJson()),
+      ];
+      final cover = detail['cover'];
+      if (removeId != null &&
+          cover is Map &&
+          cover['type'] == 'image' &&
+          cover['fileId'] == removeId) {
+        detail['cover'] = null;
+      }
+      _validateBody({'detail': detail});
+      try {
+        final saved = _object(
+          (await _dio.patch<dynamic>(path, data: {'detail': detail})).data,
+        );
+        return InboxTaskDto.fromJson(saved).toEntity();
+      } on DioException {
+        final fresh = _object((await _dio.get<dynamic>(path)).data);
+        final freshDetail = _detail(fresh);
+        final freshFiles = freshDetail['files'] is List
+            ? freshDetail['files'] as List
+            : const [];
+        final freshIds = freshFiles
+            .whereType<Map>()
+            .map((file) => file['id'])
+            .toSet();
+        if (removeId != null
+            ? !freshIds.contains(removeId)
+            : add.every((file) => freshIds.contains(file.id))) {
+          return InboxTaskDto.fromJson(fresh).toEntity();
+        }
+        rethrow;
+      }
+    } on DioException catch (error) {
+      throw InboxException(
+        error.response?.statusCode == 413
+            ? 'Слишком большой общий размер вложений.'
+            : 'Не удалось сохранить вложения. Проверьте подключение.',
+      );
+    } finally {
+      _fileWrites.remove(taskId);
     }
   }
 
@@ -186,11 +333,3 @@ class InboxRepositoryImpl implements InboxRepository, InboxActionsRepository {
   }
 }
 
-class InboxException implements Exception {
-  const InboxException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}

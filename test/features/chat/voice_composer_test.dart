@@ -52,6 +52,41 @@ void main() {
     ),
   );
 
+  testWidgets('gallery attachment invokes only the gallery action', (
+    tester,
+  ) async {
+    var gallery = 0;
+    var files = 0;
+    var video = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: VoiceComposer(
+            textField: const TextField(),
+            hasText: false,
+            isSending: false,
+            onTextSend: () {},
+            onVoiceSend: (_, _) async => true,
+            onGallery: () => gallery++,
+            onFiles: () => files++,
+            onVideo: () => video++,
+            recorder: _Recorder(),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('chat-attachments')));
+    await tester.pumpAndSettle();
+    expect(find.text('Фото и видео'), findsOneWidget);
+    expect(find.text('Файлы'), findsOneWidget);
+    expect(find.text('Видеозаметка'), findsOneWidget);
+    await tester.tap(find.text('Фото и видео'));
+    await tester.pumpAndSettle();
+    expect(gallery, 1);
+    expect(files, 0);
+    expect(video, 0);
+  });
+
   testWidgets('backgrounding while permission is pending cancels startup', (
     tester,
   ) async {

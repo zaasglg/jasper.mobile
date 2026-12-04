@@ -1088,67 +1088,75 @@ class _Discussion extends StatelessWidget {
             ],
           ),
         Container(
-          padding: const EdgeInsets.all(AppSpacing.xs),
+          key: const Key('discussion_composer'),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.sm,
+            AppSpacing.xs,
+            AppSpacing.sm,
+            AppSpacing.sm,
+          ),
           decoration: BoxDecoration(
-            color: AppColors.of(context).canvas,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(26),
             border: Border.all(
               color: Theme.of(context).colorScheme.outlineVariant,
             ),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: <Widget>[
-              IconButton(
-                key: const Key('discussion_attach'),
-                constraints: const BoxConstraints.tightFor(
-                  width: AppSpacing.touchTarget,
-                  height: AppSpacing.touchTarget,
-                ),
-                tooltip: tr(context, 'Прикрепить файлы к комментарию'),
-                onPressed: isSending ? null : onAttach,
-                icon: const Icon(
-                  LucideIcons.paperclip,
-                  size: AppIconSizes.standard,
-                ),
-              ),
-              Expanded(
-                child: TextField(
-                  key: const Key('discussion_input'),
-                  controller: controller,
-                  enabled: !isSending,
-                  minLines: 1,
-                  maxLines: 4,
-                  style: AppTypography.body(context),
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    hintText: tr(context, 'Написать комментарий…'),
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: AppSpacing.xs,
-                      vertical: AppSpacing.smMd,
-                    ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('discussion_input'),
+                controller: controller,
+                enabled: !isSending,
+                minLines: 1,
+                maxLines: 4,
+                style: AppTypography.body(context),
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  hintText: tr(context, 'Написать комментарий…'),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.smMd,
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.xs),
-              IconButton.filled(
-                key: const Key('discussion_send'),
-                constraints: const BoxConstraints.tightFor(
-                  width: AppSpacing.touchTarget,
-                  height: AppSpacing.touchTarget,
-                ),
-                tooltip: tr(context, 'Отправить'),
-                onPressed: isSending ? null : onSend,
-                icon: Icon(
-                  LucideIcons.send,
-                  size: AppIconSizes.standard,
-                  color: AppColors.of(context).onAccent,
-                ),
+              Row(
+                children: [
+                  IconButton(
+                    key: const Key('discussion_attach'),
+                    constraints: const BoxConstraints.tightFor(
+                      width: AppSpacing.touchTarget,
+                      height: AppSpacing.touchTarget,
+                    ),
+                    tooltip: tr(context, 'Прикрепить файлы к комментарию'),
+                    onPressed: isSending ? null : onAttach,
+                    icon: const Icon(
+                      LucideIcons.plus,
+                      size: AppIconSizes.standard,
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton.filled(
+                    key: const Key('discussion_send'),
+                    constraints: const BoxConstraints.tightFor(
+                      width: AppSpacing.touchTarget,
+                      height: AppSpacing.touchTarget,
+                    ),
+                    tooltip: tr(context, 'Отправить'),
+                    onPressed: isSending ? null : onSend,
+                    icon: Icon(
+                      LucideIcons.send,
+                      size: AppIconSizes.standard,
+                      color: AppColors.of(context).onAccent,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

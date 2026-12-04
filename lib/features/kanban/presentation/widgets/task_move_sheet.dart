@@ -14,6 +14,8 @@ import '../../domain/repositories/kanban_repository.dart';
 import '../../domain/repositories/task_move_repository.dart';
 import '../cubit/kanban_state.dart';
 
+enum TaskMoveDestination { inbox, planner }
+
 enum _LoadStage { catalog, projects, columns }
 
 class TaskMoveSheet extends StatefulWidget {
@@ -39,7 +41,7 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
   late String? _projectId = widget.project.id;
   late String? _status = widget.task.status;
   late List<WorkspaceModel> _workspaces = [
-    WorkspaceModel(id: _workspaceId, name: 'Текущее пространство'),
+    WorkspaceModel(id: _workspaceId, name: 'Текущее workspace'),
   ];
   late List<ProjectModel> _projects = [widget.project];
   List<KanbanColumnModel> _remoteColumns = [];
@@ -86,7 +88,7 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
         _workspaces = items;
         if (!_workspaces.any((item) => item.id == _workspaceId)) {
           _workspaces = [
-            WorkspaceModel(id: _workspaceId, name: 'Текущее пространство'),
+            WorkspaceModel(id: _workspaceId, name: 'Текущее workspace'),
             ...items,
           ];
         }
@@ -299,30 +301,28 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
       child: SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .86,
+            minHeight:
+                MediaQuery.sizeOf(context).height -
+                MediaQuery.paddingOf(context).vertical,
+            maxHeight:
+                MediaQuery.sizeOf(context).height -
+                MediaQuery.paddingOf(context).vertical,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 2, 20, 16),
+                padding: const EdgeInsets.fromLTRB(8, 0, 16, 8),
                 child: Row(
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.accent.withValues(alpha: .08),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        LucideIcons.arrowRightLeft,
-                        color: AppColors.accent,
-                        size: 20,
-                      ),
+                    IconButton(
+                      key: const Key('task-move-back'),
+                      tooltip: tr(context, 'Назад'),
+                      onPressed: _saving ? null : () => Navigator.pop(context),
+                      icon: const Icon(LucideIcons.arrowLeft),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 4),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -330,8 +330,8 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                           Text(
                             tr(context, 'Переместить задачу'),
                             style: GoogleFonts.inter(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -353,13 +353,36 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
               const Divider(height: 1),
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      ListTile(
+                        key: const Key('task-move-inbox'),
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(LucideIcons.inbox),
+                        title: Text(tr(context, 'Добавить в Inbox')),
+                        enabled: !_saving && available,
+                        onTap: () =>
+                            Navigator.pop(context, TaskMoveDestination.inbox),
+                      ),
+                      ListTile(
+                        key: const Key('task-move-planner'),
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(LucideIcons.calendarPlus),
+                        title: Text(tr(context, 'В ежедневник')),
+                        enabled: !_saving && available,
+                        onTap: () =>
+                            Navigator.pop(context, TaskMoveDestination.planner),
+                      ),
+                      const Divider(height: 16),
                       AppFormField(
                         key: const Key('move-workspace-field'),
-                        label: tr(context, 'Рабочее пространство'),
+                        label: tr(context, 'workspace'),
                         child: DropdownButtonFormField<String>(
                           key: ValueKey('move-workspace-$_workspaceId'),
                           initialValue: _workspaceId,
@@ -437,7 +460,7 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                           child: Text(
                             tr(
                               context,
-                              'В этом пространстве нет доступных проектов.',
+                              'В этом workspace нет доступных проектов.',
                             ),
                           ),
                         ),
@@ -469,7 +492,7 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                           child: Material(
                             color: item == column
                                 ? AppColors.accent.withValues(alpha: .06)
-                                : Colors.white,
+                                : AppColors.of(context).subtleSurface,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),
                               side: BorderSide(
@@ -480,6 +503,8 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                             ),
                             child: ListTile(
                               key: ValueKey('move-to-${item.id}'),
+                              tileColor: Colors.transparent,
+                              selectedTileColor: Colors.transparent,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),

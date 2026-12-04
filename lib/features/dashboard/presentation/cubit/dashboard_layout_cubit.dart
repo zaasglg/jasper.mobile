@@ -196,7 +196,7 @@ class DashboardLayoutCubit extends Cubit<DashboardLayoutState> {
     if (!state.editing || state.saving) return;
     final all = state.draft!.ordered;
     final visible = all
-        .where((e) => e.visible && e.definition != null)
+        .where((e) => e.visible && e.definition?.available == true)
         .toList();
     if (oldIndex < 0 ||
         oldIndex >= visible.length ||

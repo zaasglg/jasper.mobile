@@ -18,6 +18,24 @@ class _Workspace extends WorkspaceSelectionStorage {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(AppTranslations.load);
+  test('displays HTML previews as text and preserves plain messages', () {
+    const strings = MessengerListStrings(false);
+    expect(
+      strings.preview(
+        const ChatMessagePreviewModel(text: '<p>Сәлем &amp; привет</p>'),
+        isChannel: false,
+      ),
+      'Сәлем & привет',
+    );
+    expect(
+      strings.preview(
+        const ChatMessagePreviewModel(text: '2 < 3 &amp; 4'),
+        isChannel: false,
+      ),
+      '2 < 3 &amp; 4',
+    );
+  });
+
   test(
     'thread summaries match channels, subchannels and DMs by thread ID, not last author',
     () async {

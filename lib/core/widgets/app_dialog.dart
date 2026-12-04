@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
 
-/// Shared container for confirmations and compact editing dialogs.
 class AppDialog extends StatelessWidget {
   const AppDialog({
     required this.title,
@@ -17,8 +16,6 @@ class AppDialog extends StatelessWidget {
   final Widget title;
   final Widget? content;
 
-  /// Keep cancel first and the main action last. Narrow layouts stack the main
-  /// action above cancel without changing focus traversal order on wide screens.
   final List<Widget> actions;
   final bool destructive;
   final bool animateButtons;

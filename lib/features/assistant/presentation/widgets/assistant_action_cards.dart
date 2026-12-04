@@ -19,7 +19,7 @@ import '../../../storage/domain/entities/storage_enums.dart';
 import '../../../storage/presentation/storage_file_screen.dart';
 
 const _toolLabels = {
-  'search_workspace': 'Поиск в рабочем пространстве',
+  'search_workspace': 'Поиск в workspace',
   'open_task': 'Открытие карточки задачи',
   'get_task_details': 'Данные задачи',
   'create_task_draft': 'Подготовка черновика',

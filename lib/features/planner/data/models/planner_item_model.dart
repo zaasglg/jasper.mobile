@@ -21,6 +21,7 @@ class PlannerItemModel extends Equatable {
     this.external = false,
     this.allDay = false,
     this.icon,
+    this.iconColor,
     this.creatorName,
     this.reminderMinutes = 0,
     this.checklists = const [],
@@ -68,6 +69,9 @@ class PlannerItemModel extends Equatable {
       icon: json['icon'] is String && (json['icon'] as String).trim().isNotEmpty
           ? (json['icon'] as String).trim().toLowerCase()
           : null,
+      iconColor: json['iconColor'] is String
+          ? json['iconColor'] as String
+          : null,
       id: json['id']?.toString() ?? '',
       title:
           task?.title ??
@@ -101,7 +105,7 @@ class PlannerItemModel extends Equatable {
 
   final String id, title, projectName;
   final String? projectId, taskId, inboxTaskId;
-  final String? icon, creatorName;
+  final String? icon, iconColor, creatorName;
   final int reminderMinutes;
   final List<TaskChecklistModel> checklists;
   final Map<String, dynamic> detail;
@@ -139,6 +143,7 @@ class PlannerItemModel extends Equatable {
 
   Map<String, dynamic> toJson() => {
     if (icon != null) 'icon': icon,
+    if (iconColor != null) 'iconColor': iconColor,
     if (creatorName != null) 'creator': {'name': creatorName},
     'reminderMinutes': reminderMinutes,
     'detail': {
@@ -207,6 +212,9 @@ class PlannerItemModel extends Equatable {
     checklists: checklists ?? this.checklists,
     detail: detail ?? this.detail,
     icon: identical(icon, _unchanged) ? this.icon : icon as String?,
+    iconColor: identical(icon, _unchanged) || icon == this.icon
+        ? iconColor
+        : null,
     id: id ?? this.id,
     title: title ?? this.title,
     projectId: projectId ?? this.projectId,
@@ -248,6 +256,7 @@ class PlannerItemModel extends Equatable {
     allDay,
     task,
     icon,
+    iconColor,
     creatorName,
     reminderMinutes,
     checklists,

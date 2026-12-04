@@ -1,3 +1,4 @@
+import 'move_test_app.dart';
 import 'package:jospar/features/tasks/data/models/task_detail_model.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
 import 'package:jospar/features/projects/domain/entities/project_task_model.dart';
@@ -205,7 +206,7 @@ Future<void> _showDragBoard(
   await tester.pumpWidget(
     RepaintBoundary(
       key: _previewKey,
-      child: MaterialApp(
+      child: MoveTestApp(
         theme: AppTheme.light,
         debugShowCheckedModeBanner: false,
         home: Scaffold(
@@ -673,7 +674,7 @@ void main() {
         await tester.pumpWidget(
           RepaintBoundary(
             key: _previewKey,
-            child: MaterialApp(
+            child: MoveTestApp(
               theme: AppTheme.light,
               debugShowCheckedModeBanner: false,
               builder: (context, child) => MediaQuery(
@@ -786,7 +787,7 @@ void main() {
     final cubit = _BoardCubit();
     addTearDown(cubit.close);
     await tester.pumpWidget(
-      MaterialApp(
+      MoveTestApp(
         home: Scaffold(
           body: BlocProvider<KanbanCubit>.value(
             value: cubit,
@@ -829,7 +830,7 @@ void main() {
     final cubit = _BoardCubit();
     addTearDown(cubit.close);
     final semantics = tester.ensureSemantics();
-    Widget board() => MaterialApp(
+    Widget board() => MoveTestApp(
       home: Scaffold(
         body: BlocProvider<KanbanCubit>.value(
           value: cubit,
@@ -899,7 +900,7 @@ void main() {
     final cubit = _BoardCubit();
     addTearDown(cubit.close);
     await tester.pumpWidget(
-      MaterialApp(
+      MoveTestApp(
         home: Scaffold(
           body: BlocProvider<KanbanCubit>.value(
             value: cubit,
@@ -988,7 +989,7 @@ void main() {
     final cubit = _BoardCubit();
     addTearDown(cubit.close);
     await tester.pumpWidget(
-      MaterialApp(
+      MoveTestApp(
         home: Scaffold(
           body: BlocProvider<KanbanCubit>.value(
             value: cubit,
@@ -1037,7 +1038,7 @@ void main() {
       final cubit = _BoardCubit();
       addTearDown(cubit.close);
       await tester.pumpWidget(
-        MaterialApp(
+        MoveTestApp(
           home: Scaffold(
             body: BlocProvider<KanbanCubit>.value(
               value: cubit,

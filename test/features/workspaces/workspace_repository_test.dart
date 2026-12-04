@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/features/workspaces/data/repositories/workspace_repository_impl.dart';
+import 'package:jospar/features/workspaces/domain/exceptions/workspace_exception.dart';
 import 'package:jospar/features/workspaces/domain/entities/create_workspace_request.dart';
 import 'package:jospar/features/workspaces/domain/entities/workspace_model.dart';
 

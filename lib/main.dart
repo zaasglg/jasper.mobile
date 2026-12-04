@@ -1,3 +1,4 @@
+import 'core/widgets/app_keyboard_dismiss.dart';
 import 'features/notifications/presentation/notification_preferences_cubit.dart';
 import 'core/localization/locale_cubit.dart';
 import 'core/localization/locale_sync.dart';
@@ -36,6 +37,8 @@ Future<void> inboxWidgetMain() async {
       child: BlocBuilder<LocaleCubit, AppLocaleState>(
         bloc: sl<LocaleCubit>(),
         builder: (context, language) => MaterialApp(
+          builder: (_, child) =>
+              AppKeyboardDismiss(child: child ?? const SizedBox.shrink()),
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: sl<ThemeCubit>().state,
@@ -146,26 +149,28 @@ class MyApp extends StatelessWidget {
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
             locale: Locale(language.code),
             supportedLocales: const [Locale('ru'), Locale('kk')],
-            builder: (context, child) => CallsHost(
-              routeChanges: appRouter.routerDelegate,
-              onOpen: () {
-                if (appRouter
+            builder: (context, child) => AppKeyboardDismiss(
+              child: CallsHost(
+                routeChanges: appRouter.routerDelegate,
+                onOpen: () {
+                  if (appRouter
+                          .routerDelegate
+                          .currentConfiguration
+                          .last
+                          .matchedLocation !=
+                      '/call') {
+                    appRouter.push('/call');
+                  }
+                },
+                onCallPage: () =>
+                    appRouter
                         .routerDelegate
                         .currentConfiguration
                         .last
-                        .matchedLocation !=
-                    '/call') {
-                  appRouter.push('/call');
-                }
-              },
-              onCallPage: () =>
-                  appRouter
-                      .routerDelegate
-                      .currentConfiguration
-                      .last
-                      .matchedLocation ==
-                  '/call',
-              child: child ?? const SizedBox(),
+                        .matchedLocation ==
+                    '/call',
+                child: child ?? const SizedBox(),
+              ),
             ),
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,

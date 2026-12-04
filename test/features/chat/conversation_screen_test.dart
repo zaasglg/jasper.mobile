@@ -107,7 +107,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('conversation-search')),
-        'сборку',
+        'СБОРКУ',
       );
       await tester.pumpAndSettle();
       expect(long, findsOneWidget);
@@ -181,7 +181,7 @@ void main() {
           threadId: 'channel',
           authorId: 'me',
           authorName: 'Ердаулет',
-          text: '@[Данияр] проверка связи',
+          text: '<p>@[Данияр] проверка связи</p>',
           createdAt: DateTime(2026, 10, 5, 13),
         ),
       ],
@@ -190,6 +190,9 @@ void main() {
           id: 'other',
           threadId: 'direct',
           title: 'Данияр',
+          username: 'daniyar',
+          email: 'daniyar@example.com',
+          isOnline: true,
           isChannel: false,
         ),
       ],
@@ -218,9 +221,20 @@ void main() {
     expect(outgoing.right, greaterThan(incoming.right));
     expect(outgoing.left, greaterThan(incoming.left));
     expect(find.byType(ClipOval), findsWidgets);
+    expect(
+      find.textContaining('проверка связи', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.textContaining('</p>', findRichText: true), findsNothing);
     await tester.tap(find.byKey(const Key('mention-mine-0')));
     await tester.pumpAndSettle();
     expect(find.text('Написать сообщение'), findsOneWidget);
+    final action = find.byKey(const Key('mention-open-chat'));
+    expect(tester.widget(action), isA<FilledButton>());
+    expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+    expect(find.text('@daniyar'), findsOneWidget);
+    expect(find.text('daniyar@example.com'), findsOneWidget);
+    expect(find.text('В сети'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

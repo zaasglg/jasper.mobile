@@ -11,7 +11,8 @@ import '../../../../core/theme/app_icon_sizes.dart';
 import '../../../../core/theme/app_ui_tokens.dart';
 import '../../../../core/widgets/app_action_menu.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
+import 'task_share_sheet.dart';
+import 'project_task_inbox_sheet.dart';
 import '../../data/models/card_view_settings.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +34,7 @@ enum TaskCardAction {
   labels('Метки', LucideIcons.tag),
   duplicate('Дублировать', LucideIcons.copy),
   move('Переместить', LucideIcons.arrowRight),
+  inbox('Добавить в Inbox', LucideIcons.inbox),
   schedule('В ежедневник', LucideIcons.calendarPlus),
   share('Поделиться', LucideIcons.share2),
   copyLink('Копировать ссылку', LucideIcons.link),
@@ -89,6 +91,7 @@ class TaskCard extends StatelessWidget {
             TaskCardAction.copyLink,
             TaskCardAction.translate,
             TaskCardAction.schedule,
+            TaskCardAction.inbox,
           ],
           [TaskCardAction.archive],
           [TaskCardAction.delete],
@@ -99,6 +102,7 @@ class TaskCard extends StatelessWidget {
                   {
                     TaskCardAction.edit,
                     TaskCardAction.schedule,
+                    TaskCardAction.inbox,
                     TaskCardAction.share,
                     TaskCardAction.copyLink,
                   }.contains(action))
@@ -125,44 +129,32 @@ class TaskCard extends StatelessWidget {
         context.push('/tasks/${task.id}', extra: task);
       case TaskCardAction.move:
         onMove?.call();
+      case TaskCardAction.inbox:
+        await showProjectTaskInboxSheet(context, task);
       case TaskCardAction.schedule:
         showScheduleProjectTask(context, task);
       case TaskCardAction.copyLink:
-        await _shareTask(context, copy: true);
+        await _copyTaskLink(context);
       case TaskCardAction.share:
-        await _shareTask(context);
+        await showTaskShareSheet(context, task);
       default:
         onAction?.call(action);
     }
   }
 
-  Future<void> _shareTask(BuildContext context, {bool copy = false}) async {
+  Future<void> _copyTaskLink(BuildContext context) async {
     final link = Uri.https('jospar.me', '/tasks', {
       'project': task.projectId,
       'taskId': task.id,
     }).toString();
     try {
-      if (copy) {
-        await Clipboard.setData(ClipboardData(text: link));
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            appSnackBar(
-              context: context,
-              tone: AppSnackBarTone.success,
-              content: Text(tr(context, 'Ссылка скопирована')),
-            ),
-          );
-        }
-      } else {
-        final box = context.findRenderObject() as RenderBox?;
-        await SharePlus.instance.share(
-          ShareParams(
-            text:
-                '${task.displayId.isEmpty ? '' : '${task.displayId}: '}${task.title}\n$link',
-            subject: task.title,
-            sharePositionOrigin: box == null
-                ? null
-                : box.localToGlobal(Offset.zero) & box.size,
+      await Clipboard.setData(ClipboardData(text: link));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          appSnackBar(
+            context: context,
+            tone: AppSnackBarTone.success,
+            content: Text(tr(context, 'Ссылка скопирована')),
           ),
         );
       }
@@ -172,11 +164,7 @@ class TaskCard extends StatelessWidget {
           appSnackBar(
             context: context,
             tone: AppSnackBarTone.error,
-            content: Text(
-              copy
-                  ? tr(context, 'Не удалось скопировать ссылку.')
-                  : tr(context, 'Не удалось открыть меню отправки.'),
-            ),
+            content: Text(tr(context, 'Не удалось скопировать ссылку.')),
           ),
         );
       }
@@ -239,7 +227,7 @@ class TaskCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             if (cardView.shows(CardField.cover) && task.cover != null)
-              TaskCover(cover: task.cover!, height: boardStyle ? 100 : 120),
+              TaskCover(cover: task.cover!),
             if (boardStyle && cardView.shows(CardField.id))
               Text(
                 task.displayId.isEmpty ? task.id : task.displayId,
@@ -674,8 +662,7 @@ class _TaskAvatars extends StatelessWidget {
 }
 
 class TaskCover extends StatelessWidget {
-  const TaskCover({super.key, required this.cover, this.height = 120});
-  final double height;
+  const TaskCover({super.key, required this.cover});
   final ProjectTaskCover cover;
 
   @override
@@ -717,7 +704,7 @@ class TaskCover extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: SizedBox(height: height, width: double.infinity, child: image),
+        child: AspectRatio(aspectRatio: 16 / 9, child: image),
       ),
     );
   }

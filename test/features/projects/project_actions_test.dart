@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/features/projects/data/repositories/project_repository_impl.dart';
+import 'package:jospar/features/projects/domain/exceptions/project_exception.dart';
 import 'package:jospar/features/projects/domain/entities/create_project_request.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
 import 'package:jospar/features/projects/domain/repositories/project_repository.dart';

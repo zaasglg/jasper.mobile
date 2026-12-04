@@ -44,7 +44,8 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Local Yandex Maps build configuration
+# Local build configuration and credentials, never tracked
+.config/
 .config/yandex_maps.local.json
 
 # Local Firebase server credentials and test device tokens

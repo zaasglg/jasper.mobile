@@ -133,7 +133,7 @@ void main() {
             ...single.workspaces,
             const WorkspaceModel(
               id: 'other',
-              name: 'Другой воркспейс с длинным названием',
+              name: 'Другой workspace с длинным названием',
             ),
           ],
           selectedIds: {'w', 'other'},
@@ -148,7 +148,7 @@ void main() {
         expect(tester.widget<Text>(first).data, 'Цифровизация');
         expect(
           tester.widget<Text>(second).data,
-          'Другой воркспейс с длинным названием',
+          'Другой workspace с длинным названием',
         );
         expect(
           find.descendant(
@@ -275,8 +275,6 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.byKey(const Key('toggle-subprojects-1')));
     await tester.pumpAndSettle();
-    // Moving a child out of its parent must keep the active drag alive,
-    // including when the card changes columns in the grid.
     for (final view in ['projects-list-view', 'projects-card-view']) {
       await tester.tap(find.byKey(Key(view)));
       await tester.pumpAndSettle();
@@ -292,7 +290,8 @@ void main() {
       final parent = tester.getRect(find.byKey(const Key('project-row-1')));
       await gesture.moveTo(Offset(parent.center.dx, parent.top + 5));
       await tester.pump();
-      expect(find.byKey(const Key('project-row-2')), findsOneWidget);
+      expect(find.byKey(const Key('project-row-2')), findsNothing);
+      expect(find.byKey(const Key('subproject-2')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await gesture.moveTo(const Offset(380, 800));
       await tester.pump();

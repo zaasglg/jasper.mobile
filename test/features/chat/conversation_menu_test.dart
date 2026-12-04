@@ -60,9 +60,7 @@ void main() {
     (t) async {
       final repo = _Repo();
       final cubit = await mount(t, repo);
-      await t.tap(find.byKey(const Key('messenger-compose')));
-      await t.pumpAndSettle();
-      final add = find.text('Добавить канал');
+      final add = find.byTooltip('Добавить канал');
       await t.ensureVisible(add);
       await t.tap(add);
       await t.pumpAndSettle();
@@ -82,9 +80,7 @@ void main() {
   testWidgets('cancel focused channel sheet safely', (t) async {
     final repo = _Repo();
     final cubit = await mount(t, repo);
-    await t.tap(find.byKey(const Key('messenger-compose')));
-    await t.pumpAndSettle();
-    final add = find.text('Добавить канал');
+    final add = find.byTooltip('Добавить канал');
     await t.ensureVisible(add);
     await t.tap(add);
     await t.pumpAndSettle();
@@ -113,7 +109,10 @@ void main() {
         'Покинуть канал',
         'Удалить канал',
       ]) {
-        expect(find.text(label), findsOneWidget);
+        expect(
+          find.text(label),
+          label == 'Участники' ? findsNWidgets(2) : findsOneWidget,
+        );
       }
       expect(t.takeException(), isNull);
       await t.tap(find.text('Переименовать'));
@@ -125,7 +124,7 @@ void main() {
       expect(find.text('Новое название'), findsOneWidget);
       await t.tap(find.byTooltip('Действия: Новое название'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Участники'));
+      await t.tap(find.text('Участники').last);
       await t.pumpAndSettle();
       await t.tap(find.widgetWithText(CheckboxListTile, 'Данияр'));
       await t.tap(find.text('Сохранить'));

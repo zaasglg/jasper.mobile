@@ -1,3 +1,5 @@
+import '../widgets/inbox_attachment_picker.dart';
+import '../../../tasks/domain/repositories/task_details_repository.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/widgets/task_completion_indicator.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
@@ -11,6 +13,7 @@ import '../../../dashboard/presentation/widgets/dashboard_app_bar.dart';
 import '../../domain/entities/inbox_task_model.dart';
 import '../cubit/inbox_cubit.dart';
 import '../cubit/inbox_state.dart';
+import '../shared_inbox_import.dart';
 import '../widgets/inbox_task_menu.dart';
 
 class InboxScreen extends StatefulWidget {
@@ -23,13 +26,20 @@ class InboxScreen extends StatefulWidget {
   State<InboxScreen> createState() => _InboxScreenState();
 }
 
-class _InboxScreenState extends State<InboxScreen> {
+class _InboxScreenState extends State<InboxScreen> with WidgetsBindingObserver {
   final TextEditingController _taskController = TextEditingController();
   final FocusNode _taskFocusNode = FocusNode();
+  bool _pickingFiles = false;
+  SharedInboxImport? _pendingShare;
+  SharedInboxImport? _activeShare;
+  bool _checkingShare = false;
+  bool _submittingShare = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkShare();
     _focusComposer();
   }
 
@@ -47,7 +57,62 @@ class _InboxScreenState extends State<InboxScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkShare();
+  }
+
+  Future<void> _checkShare() async {
+    if (_checkingShare || _activeShare != null) return;
+    _checkingShare = true;
+    try {
+      final pending = await SharedInboxImport.next();
+      if (mounted) setState(() => _pendingShare = pending);
+    } catch (error) {
+      debugPrint('Jospar shared import unavailable: ${error.runtimeType}');
+    } finally {
+      _checkingShare = false;
+    }
+  }
+
+  Future<void> _importShare() async {
+    final pending = _pendingShare;
+    if (pending == null || _pickingFiles) return;
+    final cubit = context.read<InboxCubit>();
+    setState(() => _pickingFiles = true);
+    try {
+      final files = await pending.readFiles();
+      if (!mounted ||
+          cubit.state.isCreating ||
+          cubit.state.draftFiles.isNotEmpty ||
+          _taskController.text.trim().isNotEmpty) {
+        return;
+      }
+      cubit.addDraftFiles(files);
+      _taskController.text = pending.text.isEmpty && files.isNotEmpty
+          ? files.first.name
+          : pending.text;
+      setState(() {
+        _activeShare = pending;
+        _pendingShare = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          appSnackBar(
+            context: context,
+            tone: AppSnackBarTone.error,
+            content: Text(tr(context, 'Не удалось загрузить вложения.')),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pickingFiles = false);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _taskController.dispose();
     _taskFocusNode.dispose();
     super.dispose();
@@ -64,10 +129,27 @@ class _InboxScreenState extends State<InboxScreen> {
           builder: (context, state) => Column(
             children: <Widget>[
               Expanded(child: InboxContent(state: state)),
+              if (_pendingShare != null)
+                TextButton.icon(
+                  onPressed:
+                      _pickingFiles ||
+                          state.isCreating ||
+                          state.draftFiles.isNotEmpty ||
+                          _taskController.text.trim().isNotEmpty
+                      ? null
+                      : _importShare,
+                  icon: const Icon(Icons.download_outlined),
+                  label: Text(
+                    tr(context, 'Импортировать из меню «Поделиться»'),
+                  ),
+                ),
               QuickTaskComposer(
+                fileCount: state.draftFiles.length,
+                onFiles: _showDraftFiles,
+                onAttach: _pickingFiles || state.isCreating ? null : _attach,
                 controller: _taskController,
                 focusNode: _taskFocusNode,
-                isSubmitting: state.isCreating,
+                isSubmitting: state.isCreating || _submittingShare,
                 onChanged: (_) => setState(() {}),
                 onAdd: _addTask,
               ),
@@ -78,11 +160,123 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 
+  Future<void> _showDraftFiles() async {
+    final cubit = context.read<InboxCubit>();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => BlocProvider.value(
+        value: cubit,
+        child: BlocBuilder<InboxCubit, InboxState>(
+          builder: (context, state) => SafeArea(
+            top: false,
+            child: SizedBox(
+              height: MediaQuery.sizeOf(context).height * .45,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${tr(context, 'Вложения')} · ${state.draftFiles.length}',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        IconButton(
+                          key: const Key('inbox-draft-files-close'),
+                          tooltip: tr(context, 'Закрыть'),
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                    Expanded(
+                      child: ListView(
+                        children: [
+                          for (final file in state.draftFiles)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(
+                                Icons.insert_drive_file_outlined,
+                                size: 22,
+                              ),
+                              title: Text(
+                                file.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: IconButton(
+                                tooltip: tr(context, 'Убрать вложение'),
+                                onPressed: state.isCreating
+                                    ? null
+                                    : () => cubit.removeDraftFile(file.id),
+                                icon: const Icon(Icons.close, size: 20),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: state.isCreating ? null : _attach,
+                      icon: const Icon(Icons.attach_file),
+                      label: Text(tr(context, 'Добавить файлы')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _attach() async {
+    final cubit = context.read<InboxCubit>();
+    if (_pickingFiles || cubit.state.isCreating) return;
+    setState(() => _pickingFiles = true);
+    try {
+      final files = await pickInboxAttachments(context);
+      if (mounted) cubit.addDraftFiles(files);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          appSnackBar(
+            context: context,
+            tone: AppSnackBarTone.error,
+            content: Text(
+              error is TaskDetailsException
+                  ? error.message
+                  : 'Не удалось выбрать файл.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pickingFiles = false);
+    }
+  }
+
   Future<void> _addTask() async {
     final title = _taskController.text.trim();
-    if (title.isEmpty) return;
+    if (title.isEmpty || _submittingShare) return;
+    final share = _activeShare;
+    if (share != null) setState(() => _submittingShare = true);
     final created = await context.read<InboxCubit>().create(title);
+    if (created && share != null) {
+      try {
+        await share.remove();
+      } catch (error) {
+        debugPrint('Jospar shared import cleanup failed: ${error.runtimeType}');
+      }
+    }
     if (!mounted) return;
+    if (share != null) setState(() => _submittingShare = false);
     if (!created) {
       final message = context.read<InboxCubit>().state.creationErrorMessage;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -95,7 +289,8 @@ class _InboxScreenState extends State<InboxScreen> {
       return;
     }
     _taskController.clear();
-    setState(() {});
+    setState(() => _activeShare = null);
+    if (share != null) _checkShare();
     _taskFocusNode.requestFocus();
   }
 }
@@ -138,11 +333,7 @@ class InboxContent extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                 sliver: SliverList.separated(
                   itemCount: state.tasks.length,
-                  separatorBuilder: (context, index) => Divider(
-                    height: AppSpacing.xxs,
-                    thickness: AppSpacing.xxs / 2,
-                    color: AppColors.of(context).border,
-                  ),
+                  separatorBuilder: (_, _) => const SizedBox.shrink(),
                   itemBuilder: (context, index) {
                     final task = state.tasks[index];
                     return InboxTaskRow(
@@ -265,7 +456,7 @@ class InboxTaskRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.smMd),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: <Widget>[
               CompletionButton(
                 task: task,
@@ -278,27 +469,17 @@ class InboxTaskRow extends StatelessWidget {
                   onTap: isCompleting
                       ? null
                       : () => showInboxTaskCard(context, task),
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.xs),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          task.title,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.taskTitle(context)?.copyWith(
-                            color: task.completed
-                                ? AppColors.of(context).muted
-                                : AppColors.of(context).ink,
-                            decoration: task.completed
-                                ? TextDecoration.lineThrough
-                                : TextDecoration.none,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        const TaskMetadata(),
-                      ],
+                  child: Text(
+                    task.title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.taskTitle(context)?.copyWith(
+                      color: task.completed
+                          ? AppColors.of(context).muted
+                          : AppColors.of(context).ink,
+                      decoration: task.completed
+                          ? TextDecoration.lineThrough
+                          : TextDecoration.none,
                     ),
                   ),
                 ),
@@ -381,96 +562,6 @@ class CompletionButton extends StatelessWidget {
   }
 }
 
-class TaskMetadata extends StatelessWidget {
-  const TaskMetadata({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final metadataStyle = AppTypography.caption(context)?.copyWith(
-      color: AppColors.of(context).muted,
-      fontWeight: FontWeight.w500,
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final project = ProjectMetadata(style: metadataStyle);
-        const badge = InboxBadge();
-        if (constraints.maxWidth < 220) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              project,
-              const SizedBox(height: AppSpacing.sm),
-              badge,
-            ],
-          );
-        }
-        return Row(
-          children: <Widget>[
-            Flexible(child: project),
-            const SizedBox(width: AppSpacing.sm),
-            badge,
-          ],
-        );
-      },
-    );
-  }
-}
-
-class ProjectMetadata extends StatelessWidget {
-  const ProjectMetadata({super.key, required this.style});
-
-  final TextStyle? style;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Icon(
-          Icons.folder_outlined,
-          size: AppIconSizes.standard,
-          color: AppColors.of(context).muted,
-        ),
-        const SizedBox(width: AppSpacing.xs),
-        Flexible(
-          child: Text(
-            tr(context, 'Не распределена'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: style,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class InboxBadge extends StatelessWidget {
-  const InboxBadge({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-      ),
-      child: Text(
-        tr(context, 'ИНБОКС'),
-        style: AppTypography.caption(context)?.copyWith(
-          color: AppColors.accent,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.3,
-        ),
-      ),
-    );
-  }
-}
-
 class QuickTaskComposer extends StatelessWidget {
   const QuickTaskComposer({
     super.key,
@@ -479,6 +570,9 @@ class QuickTaskComposer extends StatelessWidget {
     required this.isSubmitting,
     required this.onChanged,
     required this.onAdd,
+    this.onAttach,
+    this.onFiles,
+    this.fileCount = 0,
   });
 
   final TextEditingController controller;
@@ -486,6 +580,8 @@ class QuickTaskComposer extends StatelessWidget {
   final bool isSubmitting;
   final ValueChanged<String> onChanged;
   final Future<void> Function() onAdd;
+  final VoidCallback? onAttach, onFiles;
+  final int fileCount;
 
   @override
   Widget build(BuildContext context) {
@@ -507,7 +603,7 @@ class QuickTaskComposer extends StatelessWidget {
             minHeight: AppSpacing.touchTarget + AppSpacing.sm,
           ),
           padding: const EdgeInsets.only(
-            left: AppSpacing.smMd,
+            left: AppSpacing.xs,
             right: AppSpacing.xs,
           ),
           decoration: BoxDecoration(
@@ -517,12 +613,33 @@ class QuickTaskComposer extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
-              Icon(
-                Icons.add_task_rounded,
-                size: AppIconSizes.standard,
-                color: AppColors.of(context).muted,
+              IconButton(
+                key: const Key('inbox-attach-file'),
+                tooltip: tr(context, 'Прикрепить файл'),
+                onPressed: isSubmitting
+                    ? null
+                    : fileCount > 0
+                    ? onFiles ?? onAttach
+                    : onAttach,
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                padding: EdgeInsets.zero,
+                icon: Badge(
+                  key: const Key('inbox-attachment-count'),
+                  isLabelVisible: fileCount > 0,
+                  label: Text('$fileCount'),
+                  backgroundColor: AppColors.accent,
+                  textColor: Colors.white,
+                  child: Icon(
+                    Icons.attach_file_rounded,
+                    size: 26,
+                    color: AppColors.of(context).muted,
+                  ),
+                ),
               ),
-              const SizedBox(width: AppSpacing.sm),
+              const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: TextField(
                   key: const Key('inbox-task-input'),
@@ -538,6 +655,7 @@ class QuickTaskComposer extends StatelessWidget {
                   )?.copyWith(color: AppColors.of(context).ink),
                   decoration: InputDecoration(
                     hintText: tr(context, 'Добавить быструю задачу'),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
                     hintStyle: AppTypography.body(
                       context,
                     )?.copyWith(color: AppColors.of(context).muted),
@@ -624,10 +742,7 @@ class InboxLoading extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
           sliver: SliverList.separated(
             itemCount: 3,
-            separatorBuilder: (context, index) => Divider(
-              height: AppSpacing.xxs,
-              color: AppColors.of(context).border,
-            ),
+            separatorBuilder: (_, _) => const SizedBox.shrink(),
             itemBuilder: (context, index) => const InboxTaskSkeleton(),
           ),
         ),

@@ -73,8 +73,8 @@ class _WorkspaceAccessGateState extends State<WorkspaceAccessGate> {
                       children: [
                         Text(
                           state is WorkspaceFailure
-                              ? tr(context, 'Не удалось загрузить пространства')
-                              : tr(context, 'Создайте первое пространство'),
+                              ? tr(context, 'Не удалось загрузить workspace')
+                              : tr(context, 'Создайте первое workspace'),
                           style: Theme.of(context).textTheme.headlineSmall
                               ?.copyWith(fontWeight: FontWeight.w600),
                         ),
@@ -102,7 +102,7 @@ class _WorkspaceAccessGateState extends State<WorkspaceAccessGate> {
                                 .read<WorkspaceCubit>()
                                 .clearCreationError(),
                             decoration: InputDecoration(
-                              labelText: tr(context, 'Название пространства'),
+                              labelText: tr(context, 'Название workspace'),
                               hintText: tr(context, 'Например, Мои проекты'),
                               errorText: trn(context, loaded.creationError),
                             ),
@@ -116,7 +116,7 @@ class _WorkspaceAccessGateState extends State<WorkspaceAccessGate> {
                               child: Text(
                                 busy
                                     ? tr(context, 'Создаём…')
-                                    : tr(context, 'Создать пространство'),
+                                    : tr(context, 'Создать workspace'),
                               ),
                             ),
                           ),

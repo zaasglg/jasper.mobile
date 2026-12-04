@@ -23,7 +23,7 @@ class AssistantActions {
     final selected = await selection.read();
     if (selected != null && selected != workspaceId) {
       throw const AssistantException(
-        'Рабочее пространство изменилось. Откройте помощника заново.',
+        'workspace изменился. Откройте помощника заново.',
       );
     }
   }
@@ -188,7 +188,7 @@ class AssistantActions {
     await checkWorkspace(workspaceId);
     final available = await projects(workspaceId);
     if (!available.any((e) => e['id'] == projectId)) {
-      throw const AssistantException('Проект недоступен в этом пространстве.');
+      throw const AssistantException('Проект недоступен в этом workspace.');
     }
     await checkWorkspace(workspaceId);
     await dio.post<dynamic>(
@@ -256,7 +256,7 @@ class AssistantActions {
         current['projectId'] != draft['projectId'] ||
         current['workspaceId'] != workspaceId) {
       throw const AssistantException(
-        'Задача больше не доступна в этом пространстве.',
+        'Задача больше не доступна в этом workspace.',
       );
     }
     for (final key in (draft['patch'] as Map).keys) {

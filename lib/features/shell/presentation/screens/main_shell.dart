@@ -244,7 +244,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           color: MainShell._active,
           size: AppIconSizes.standard,
         ),
-        label: tr(context, 'Дашборд'),
+        label: 'Dashboard',
       ),
       NavigationDestination(
         icon: Icon(
@@ -257,7 +257,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           color: MainShell._active,
           size: AppIconSizes.standard,
         ),
-        label: tr(context, 'Проекты'),
+        label: tr(context, 'проекты'),
       ),
       NavigationDestination(
         icon: Icon(
@@ -283,7 +283,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           color: MainShell._active,
           size: AppIconSizes.standard,
         ),
-        label: tr(context, 'Инбокс'),
+        label: 'Inbox',
       ),
       NavigationDestination(
         icon: Icon(
@@ -336,7 +336,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         child: Builder(
           builder: (shellContext) => Scaffold(
             key: MainShell.scaffoldKey,
-            extendBody: true,
+            extendBody: false,
             body: Column(
               children: [
                 if (_wakeListening)

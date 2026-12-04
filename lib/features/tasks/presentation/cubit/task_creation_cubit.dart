@@ -149,20 +149,9 @@ class TaskCreationCubit extends Cubit<TaskCreationState> {
       ),
     );
     try {
-      final results = await Future.wait<Object>([
-        repository.projects(id),
-        repository.members(id),
-      ]);
+      final projects = await repository.projects(id);
       if (isClosed || revision != _revision) return;
-      final projects = results[0] as List<ProjectModel>;
-      final members = results[1] as List<TaskAssigneeModel>;
-      emit(
-        state.copyWith(
-          projects: projects,
-          options: state.options.copyWith(members: members),
-          loadingProjects: false,
-        ),
-      );
+      emit(state.copyWith(projects: projects, loadingProjects: false));
       if (projects.length == 1) await selectProject(projects.single.id);
     } catch (error) {
       if (!isClosed && revision == _revision) {

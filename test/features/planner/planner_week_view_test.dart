@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:jospar/core/theme/app_theme.dart';
@@ -282,9 +283,11 @@ void main() {
           find.byKey(const ValueKey('planner-week-time-2026-11-16')),
         );
         await tester.pumpAndSettle();
-        Navigator.of(
-          tester.element(find.byType(TimePickerDialog)),
-        ).pop(const TimeOfDay(hour: 9, minute: 45));
+        tester
+            .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
+            .onDateTimeChanged(DateTime(2000, 1, 1, 9, 45));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('app-time-done')));
         await tester.pumpAndSettle();
         success = true;
         await tester.tap(

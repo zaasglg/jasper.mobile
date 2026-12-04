@@ -2,6 +2,8 @@ import 'package:jospar/features/tasks/data/models/task_detail_model.dart';
 import 'package:jospar/features/projects/domain/entities/project_task_model.dart';
 import 'planner_test_app.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/core/di/service_locator.dart';
@@ -16,6 +18,48 @@ import 'package:jospar/features/planner/presentation/cubit/planner_cubit.dart';
 import 'package:jospar/features/planner/presentation/screens/planner_screen.dart';
 
 void main() {
+  testWidgets('iOS planner editor uses native time segments', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      SystemChannels.platform_views,
+      (_) async => null,
+    );
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+    });
+    final cubit = PlannerCubit(_Repository());
+    addTearDown(cubit.close);
+    await tester.pumpWidget(
+      PlannerTestApp(
+        child: BlocProvider.value(
+          value: cubit,
+          child: const MaterialApp(home: PlannerScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final add = find.byKey(const Key('planner-add'));
+    expect(
+      find.descendant(of: add, matching: find.byType(LiquidGlassContainer)),
+      findsOneWidget,
+    );
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('planner-editor-save')), findsOneWidget);
+    final mode = find.byType(LiquidGlassSegmentedControl);
+    final duration = find.byKey(const Key('planner-entry-duration'));
+    expect(tester.widget<LiquidGlassSegmentedControl>(mode).selectedIndex, 0);
+    expect(duration, findsNothing);
+    tester.widget<LiquidGlassSegmentedControl>(mode).onChanged!(1);
+    await tester.pumpAndSettle();
+    expect(tester.widget<LiquidGlassSegmentedControl>(mode).selectedIndex, 1);
+    expect(duration, findsOneWidget);
+    tester.widget<LiquidGlassSegmentedControl>(mode).onChanged!(0);
+    await tester.pumpAndSettle();
+    expect(duration, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
   testWidgets('task menu schedules the original project task', (tester) async {
     final repository = _Repository();
     sl.registerFactory<PlannerCubit>(() => PlannerCubit(repository));

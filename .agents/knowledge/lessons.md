@@ -10,6 +10,14 @@ No verified lessons recorded yet.
 
 ## Feature and architecture
 
+### Match the people endpoint to the screen
+
+- Date: 2026-12-04
+- Scope: feature
+- Evidence: web `Sidebar.tsx`, `ChannelMembersModal.tsx`, `WorkspaceMembers.tsx`, and `useNewTaskForm.ts`; Flutter channel, workspace directory, and assignee repository tests.
+- Lesson: Load messenger peers and channel editor candidates from `users/messenger-candidates` with the active workspace ID. The workspace `/members` endpoint rejects restricted guests and misses project-only guests. For the workspace directory use paginated `/people`, and for task assignees use `projects/{id}/members`.
+- Apply when: changing messenger candidates, workspace people, or project assignee selection.
+
 ### Apply workspace scope to the complete project tree
 
 - Date: 2026-11-29
@@ -58,12 +66,12 @@ No verified lessons recorded yet.
 - Lesson: `projects.progress` can differ from progress calculated from tasks. When the task repository is configured, publish projects and task summaries in one state after both requests finish. During refresh retain the previous complete snapshot; on progress failure retain verified values or show retry on initial load. Do not briefly display the raw project percentage as a fallback.
 - Apply when: changing project loading, refresh, or progress rendering.
 
-### Planner symbols use a separate positional API
+### Use the planner icon returned by the server
 
-- Date: 2026-11-23
+- Date: 2026-12-02
 - Scope: feature
-- Evidence: public web modules 62077 and 85315 in `3683.b99c077987c0b4ef.js`; `planner_task_icons_test.dart`.
-- Lesson: Fetch symbols through `POST ai/assistant/task-icons` with `{titles: [...]}` in batches of 30 and titles capped at 500 characters. The response `{icons: [...]}` matches request order; it is not a title-keyed map or image URL. A planner item's explicit `icon` takes precedence. Load classification independently of planner entries and keep completion callbacks unchanged.
+- Evidence: user correction and `planner_task_icons_test.dart`.
+- Lesson: Render known planner entry icons and their valid server colors. Use a neutral circle-dot when the icon is absent and leave unknown explicit keys blank. Do not request title-based classification from the mobile planner.
 - Apply when: integrating or changing planner task symbols.
 
 ### Omit absent planner checklist dates from write payloads
@@ -107,6 +115,14 @@ No verified lessons recorded yet.
 - Apply when: changing resource summaries, task resource snapshots or filtered column analytics.
 
 ## UI and accessibility
+
+### Open the editor from all-day planner cards
+
+- Date: 2026-12-04
+- Scope: UI
+- Evidence: `planner_without_time_test.dart` reproduces a tap that opened the time picker and verifies editing the title while preserving `hasTime: false`.
+- Lesson: Tapping an all-day planner entry should open the entry editor directly. Use the entry editor to assign a time.
+- Apply when: changing planner card taps, the all-day list, or time assignment.
 
 ### Keep the resize grip inside the timed task drag source
 
@@ -155,6 +171,14 @@ No verified lessons recorded yet.
 - Evidence: `test/core/theme/theme_test.dart`, dark editing-sheet regression test; `AppFormSurface`.
 - Lesson: `AppFormSurface` must retain the active `ThemeData.inputDecorationTheme`. Applying `AppInputTheme.light` inside this wrapper restores light input fills even when the application is dark. Resolve shared palette roles through `AppColors.of(context)` in widget builds.
 - Apply when: changing shared form wrappers, theme overrides, or application appearance.
+
+### Wire day-agenda capabilities from PlannerScreen
+
+- Date: 2026-12-02
+- Scope: UI
+- Evidence: `planner_without_time_test.dart` resize cases found no `planner-resize-*` widget until `PlannerDayAgenda.onResize` was passed by `planner_screen.dart`; `planner_entry_extras_test.dart` failed while that 44-pixel grip used `HitTestBehavior.opaque`.
+- Lesson: A `PlannerDayAgenda` callback guarded by a null check must also be supplied by the screen that builds it (resize reuses the scheduling busy guard `isSaving`/`busyIds`). Keep the resize grip hit area `translucent`: a 44-pixel opaque overlay on a compact 28-pixel card swallows the taps that open the editor.
+- Apply when: adding or changing day-view interactions, resize handles, or agenda callbacks.
 
 ## Testing and verification
 
@@ -256,13 +280,13 @@ No verified lessons recorded yet.
 - Lesson: Use the patched local package in `third_party/liquid_glass_fx`. Its shader layout holds the blur subtree as an immutable child and loads the shader with the package-qualified asset key. Skia widget tests exercise only the blur fallback unless the shader layout is tested separately.
 - Apply when: upgrading liquid_glass_fx or changing bottom-navigation shader rendering.
 
-### Lift nested floating actions above the shell navigation
+### Keep nested surfaces above the shell navigation
 
-- Date: 2026-11-26
+- Date: 2026-11-30
 - Scope: UI
-- Evidence: planner/messenger action hidden behind glass navigation in user screenshot; `app_floating_action_button_location_test.dart` checks visibility and taps with zero and 34-pixel safe insets.
-- Lesson: With MainShell.extendBody enabled, nested Scaffold floating actions can sit behind the shell bar. Use AppFloatingActionButtonLocation, subtracting the added bottom padding beyond the physical viewPadding from the default endFloat offset. Keep the native bottom safe inset counted once.
-- Apply when: adding floating actions to screens hosted below the shell's overlaid navigation.
+- Evidence: planner/messenger actions and modal surfaces hidden behind glass navigation in user screenshots; `app_floating_action_button_location_test.dart` checks floating actions with zero and 34-pixel safe insets; `workspace_sync_screen_test.dart` verifies that `MainShell` reserves the navigation area.
+- Lesson: Keep `MainShell.extendBody` disabled so branch navigators, modal sheets, dialogs, and nested scaffolds end above the shell navigation. Open branch-owned modal routes with the nearest navigator rather than the root navigator. `AppFloatingActionButtonLocation` remains safe for independently overlaid scaffold layouts because it subtracts only bottom padding added beyond the physical view padding.
+- Apply when: changing the main shell, opening modal routes from tab branches, or adding floating actions to nested screens.
 
 ### Accept week drag tokens before onDragStarted fires
 

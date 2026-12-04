@@ -99,7 +99,7 @@ class _DrawerWorkspacesState extends State<_DrawerWorkspaces> {
                   size: AppSpacing.xl,
                 ),
                 title: Text(
-                  selected?.name ?? 'Рабочие пространства',
+                  selected?.name ?? 'workspace',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.title(context),
@@ -334,7 +334,7 @@ class _AddWorkspaceRow extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                tr(context, 'Создать Workspace'),
+                tr(context, 'Создать workspace'),
                 style: GoogleFonts.inter(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
@@ -408,7 +408,7 @@ class _CreateWorkspacePanelState extends State<_CreateWorkspacePanel> {
                 color: colors.ink,
               ),
               decoration: InputDecoration(
-                hintText: tr(context, 'Название пространства'),
+                hintText: tr(context, 'Название workspace'),
                 hintStyle: GoogleFonts.inter(fontSize: 14, color: colors.muted),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                 filled: true,

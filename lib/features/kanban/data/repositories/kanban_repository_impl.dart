@@ -134,7 +134,7 @@ class KanbanRepositoryImpl
       );
       final data = _object(response.data);
       if (data['id'] == null || data['id'].toString().isEmpty) {
-        throw const KanbanException('Сервер не вернул созданную задачу.');
+        throw const TaskCreationUncertainException();
       }
       // Creation responses can omit expanded epic relations.
       data.putIfAbsent(
@@ -145,6 +145,10 @@ class KanbanRepositoryImpl
       );
       return ProjectTaskDto.fromJson(data).toEntity();
     } on DioException catch (error) {
+      if (error.type != DioExceptionType.badResponse ||
+          (error.response?.statusCode ?? 0) >= 500) {
+        throw const TaskCreationUncertainException();
+      }
       throw _exception(error, 'создать задачу');
     } on KanbanException {
       rethrow;

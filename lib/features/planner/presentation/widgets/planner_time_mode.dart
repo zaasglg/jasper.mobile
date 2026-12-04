@@ -1,6 +1,8 @@
 import 'package:jospar/core/localization/app_translations.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class PlannerTimeMode extends StatelessWidget {
@@ -14,6 +16,23 @@ class PlannerTimeMode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final allDayLabel = tr(context, 'Весь день');
+    final timedLabel = tr(context, 'Указать время');
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        !MediaQuery.highContrastOf(context) &&
+        MediaQuery.textScalerOf(context).scale(13) <= 16) {
+      return LiquidGlassSegmentedControl(
+        expand: true,
+        segments: [
+          LiquidGlassSegment(label: allDayLabel),
+          LiquidGlassSegment(label: timedLabel),
+        ],
+        selectedIndex: hasTime ? 1 : 0,
+        onChanged: onChanged == null
+            ? null
+            : (index) => onChanged?.call(index == 1),
+      );
+    }
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return SizedBox(
@@ -40,9 +59,7 @@ class PlannerTimeMode extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 child: Center(
                   child: Text(
-                    timed
-                        ? tr(context, 'Указать время')
-                        : tr(context, 'Весь день'),
+                    timed ? timedLabel : allDayLabel,
                     textAlign: TextAlign.center,
                     style: GoogleFonts.inter(
                       fontSize: 13,

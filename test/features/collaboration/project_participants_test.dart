@@ -7,9 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jospar/features/collaboration/domain/entities/space_kind.dart';
-import 'package:jospar/features/collaboration/data/project_participants_repository.dart';
+import 'package:jospar/features/collaboration/data/repositories/project_participants_repository_impl.dart';
 import 'package:jospar/features/collaboration/domain/collaboration_repository.dart';
+import 'package:jospar/features/collaboration/domain/project_participants_repository.dart';
+import 'package:jospar/features/collaboration/domain/utils/project_participants_utils.dart';
 import 'package:jospar/features/collaboration/presentation/project_participants_cubit.dart';
 import 'package:jospar/features/collaboration/presentation/project_participants_screen.dart';
 
@@ -19,7 +20,9 @@ void main() {
   setUp(() {
     GoogleFonts.config.allowRuntimeFetching = false;
     api = _Api();
-    repository = ProjectParticipantsRepository(Dio()..httpClientAdapter = api);
+    repository = ProjectParticipantsRepositoryImpl(
+      Dio()..httpClientAdapter = api,
+    );
   });
   test(
     'flat members preserve project role, guest access, avatar and profile',
@@ -94,13 +97,7 @@ void main() {
       expect(cubit.state.members.length, 2);
       api.failWrites = true;
       expect(
-        await cubit.mutate(
-          () => repository.collaboration.removeMember(
-            SpaceKind.project,
-            'p',
-            'candidate',
-          ),
-        ),
+        await cubit.mutate(() => repository.remove('p', 'candidate')),
         false,
       );
       expect(cubit.state.members.length, 2);

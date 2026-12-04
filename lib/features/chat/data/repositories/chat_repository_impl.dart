@@ -498,15 +498,15 @@ class ChatRepositoryImpl
     final workspaceId = await _workspaceId();
     try {
       final response = await _dio.get<dynamic>(
-        'workspaces/${Uri.encodeComponent(workspaceId)}/members',
+        'users/messenger-candidates',
+        queryParameters: {'workspaceId': workspaceId},
       );
       if (response.data is! List && response.data is! Map) {
-        throw const ChatException(
-          'Не удалось загрузить участников воркспейса.',
-        );
+        throw const ChatException('Не удалось загрузить участников workspace.');
       }
       return _items(response.data)
           .whereType<Map>()
+          .where((user) => user['isActive'] != false)
           .map(
             (json) => SpaceMemberDto.fromJson(
               Map<String, dynamic>.from(json),
@@ -516,7 +516,7 @@ class ChatRepositoryImpl
           .toList();
     } on DioException catch (error) {
       throw ChatException(
-        _errorMessage(error, 'Не удалось загрузить участников воркспейса.'),
+        _errorMessage(error, 'Не удалось загрузить участников workspace.'),
       );
     }
   }
@@ -776,7 +776,9 @@ class ChatRepositoryImpl
       }
       final response = await _dio.post<dynamic>(
         'messages',
-        options: transcript == null
+        // Voice and media travel as base64 inside the JSON body, so they need
+        // the default 15-second send timeout extended as well.
+        options: transcript == null && mention == null
             ? null
             : Options(
                 sendTimeout: const Duration(minutes: 2),
@@ -911,10 +913,32 @@ class ChatRepositoryImpl
   String _errorMessage(DioException error, String fallback) {
     final data = error.response?.data;
     if (data is Map && data['message'] != null) {
-      return data['message'].toString();
+      final message = data['message'];
+      if (message is List) {
+        final lines = message
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        if (lines.isNotEmpty) return lines.join('\n');
+      } else {
+        final text = message.toString().trim();
+        if (text.isNotEmpty) return text;
+      }
+    }
+    final status = error.response?.statusCode;
+    if (status == 413) {
+      return 'Файл слишком большой для отправки. Выберите файл меньшего размера.';
+    }
+    if (status == 401) return 'Войдите в аккаунт повторно.';
+    if (status == 403) return 'Недостаточно прав для этого действия.';
+    if (status != null && status >= 500) {
+      return 'Не удалось связаться с сервером. Попробуйте ещё раз.';
     }
     if (error.type == DioExceptionType.connectionError) {
       return 'Нет подключения к интернету.';
+    }
+    if (error.type == DioExceptionType.sendTimeout) {
+      return 'Отправка заняла слишком много времени. Проверьте соединение и повторите.';
     }
     if (error.type == DioExceptionType.connectionTimeout ||
         error.type == DioExceptionType.receiveTimeout) {

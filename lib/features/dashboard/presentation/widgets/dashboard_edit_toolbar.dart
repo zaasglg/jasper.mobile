@@ -22,7 +22,7 @@ class DashboardEditToolbar extends StatelessWidget {
     return Material(
       color: colors.surface,
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -31,8 +31,16 @@ class DashboardEditToolbar extends StatelessWidget {
                 Expanded(
                   child: Text(
                     tr(context, 'Редактирование виджетов'),
-                    style: AppTypography.title(context),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                ),
+                IconButton(
+                  key: const Key('dashboard_edit_reset'),
+                  tooltip: tr(context, 'Сбросить виджеты'),
+                  onPressed: saving ? null : onReset,
+                  icon: const Icon(LucideIcons.rotateCcw, size: 18),
                 ),
                 IconButton(
                   key: const Key('dashboard_edit_cancel'),
@@ -53,27 +61,12 @@ class DashboardEditToolbar extends StatelessWidget {
               )?.copyWith(color: colors.onSurfaceVariant),
             ),
             const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const Key('dashboard_edit_add'),
-                    onPressed: saving ? null : onAdd,
-                    icon: const Icon(LucideIcons.plus),
-                    label: Text(tr(context, 'Добавить виджет')),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, AppSpacing.touchTarget),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                IconButton(
-                  key: const Key('dashboard_edit_reset'),
-                  tooltip: tr(context, 'Сбросить виджеты'),
-                  onPressed: saving ? null : onReset,
-                  icon: const Icon(LucideIcons.rotateCcw),
-                ),
-              ],
+            OutlinedButton.icon(
+              key: const Key('dashboard_edit_add'),
+              onPressed: saving ? null : onAdd,
+              icon: const Icon(LucideIcons.plus, size: 18),
+              label: Text(tr(context, 'Добавить виджет')),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
             ),
             const SizedBox(height: AppSpacing.sm),
             FilledButton.icon(

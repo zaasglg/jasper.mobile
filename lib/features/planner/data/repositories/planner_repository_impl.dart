@@ -12,12 +12,6 @@ class PlannerRepositoryImpl implements PlannerRepository {
     try {
       return await request();
     } on DioException catch (e) {
-      if (e.response?.statusCode == 404 &&
-          e.requestOptions.path.contains('/day-')) {
-        throw const PlannerException(
-          'Для добавления плана без времени требуется обновление сервера ежедневника.',
-        );
-      }
       throw PlannerException(
         e.response?.statusCode == 403
             ? 'Нет доступа к этой записи ежедневника.'
@@ -216,18 +210,39 @@ class PlannerRepositoryImpl implements PlannerRepository {
     required int durationMinutes,
   }) => _request(() async {
     _validateDay(scheduledAt, plannedDate);
-    await _dio.post<dynamic>(
+    final dayStart = (scheduledAt ?? plannerDate(plannedDate!))
+        .toUtc()
+        .toIso8601String();
+    final response = await _dio.post<dynamic>(
       inboxTaskId != null
-          ? 'project-planner/account/${scheduledAt == null ? 'day-inbox-tasks' : 'inbox-tasks'}'
-          : 'project-planner/$projectId/${scheduledAt == null ? 'day-tasks' : 'tasks'}',
+          ? 'project-planner/account/inbox-tasks'
+          : 'project-planner/${Uri.encodeComponent(projectId!)}/tasks',
       data: {
         'taskId': ?taskId,
         'inboxTaskId': ?inboxTaskId,
-        'scheduledAt': scheduledAt?.toUtc().toIso8601String(),
-        if (plannedDate != null) 'plannedDate': plannerDayString(plannedDate),
+        'scheduledAt': dayStart,
         'durationMinutes': durationMinutes,
       },
     );
+    if (scheduledAt != null) return;
+    final data = response.data;
+    final object = data is Map && data['data'] is Map ? data['data'] : data;
+    final id = object is Map ? object['id'] : null;
+    if (id is! String || id.isEmpty) {
+      throw const PlannerException(
+        'Задача добавлена в ежедневник, но сервер не вернул её ID. Обновите ежедневник и уберите время у записи.',
+      );
+    }
+    try {
+      await _dio.patch<dynamic>(
+        'project-planner/items/${Uri.encodeComponent(id)}',
+        data: {'scheduledAt': dayStart, 'hasTime': false},
+      );
+    } on DioException {
+      throw const PlannerException(
+        'Задача добавлена в ежедневник на 00:00, но переключить её на весь день не удалось. Обновите ежедневник и уберите время у записи.',
+      );
+    }
   });
   void _validateDay(DateTime? time, DateTime? day) {
     if (time == null && day == null) {
