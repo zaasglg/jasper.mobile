@@ -23,9 +23,9 @@ class ForwardMessageSheet extends StatefulWidget {
     super.key,
     required this.loadTargets,
     required this.onSend,
+    this.title = 'Поделиться задачей',
   }) : cubit = null,
-       message = null,
-       title = 'Поделиться задачей';
+       message = null;
 
   final ConversationCubit? cubit;
   final ChatMessageModel? message;

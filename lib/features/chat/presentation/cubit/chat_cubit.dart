@@ -18,11 +18,23 @@ class ChatLoading extends ChatState {
 }
 
 class ChatLoaded extends ChatState {
-  const ChatLoaded(this.conversations, {this.isCreating = false});
+  const ChatLoaded(
+    this.conversations, {
+    this.isCreating = false,
+    this.archived = const [],
+    this.archiveError,
+  });
   final List<ChatConversationModel> conversations;
   final bool isCreating;
+  final List<ChatConversationModel> archived;
+  final String? archiveError;
   @override
-  List<Object?> get props => [conversations, isCreating];
+  List<Object?> get props => [
+    conversations,
+    isCreating,
+    archived,
+    archiveError,
+  ];
 }
 
 class ChatFailure extends ChatState {
@@ -35,6 +47,7 @@ class ChatFailure extends ChatState {
 class ChatCubit extends Cubit<ChatState> {
   ChatCubit(this._repository) : super(const ChatLoading()) {
     chatListChanges.addListener(_changed);
+    channelArchiveChanges.addListener(_changed);
     final images = _repository;
     if (images is ChannelImageRepository) {
       _imageSubscription = (images as ChannelImageRepository)
@@ -43,13 +56,18 @@ class ChatCubit extends Cubit<ChatState> {
             final current = state;
             if (isClosed || current is! ChatLoaded) return;
             emit(
-              ChatLoaded([
-                for (final item in current.conversations)
-                  if (item.isChannel && item.id == update.channelId)
-                    item.copyWith(imageUrl: update.imageUrl)
-                  else
-                    item,
-              ], isCreating: current.isCreating),
+              ChatLoaded(
+                [
+                  for (final item in current.conversations)
+                    if (item.isChannel && item.id == update.channelId)
+                      item.copyWith(imageUrl: update.imageUrl)
+                    else
+                      item,
+                ],
+                isCreating: current.isCreating,
+                archived: current.archived,
+                archiveError: current.archiveError,
+              ),
             );
           });
     }
@@ -86,6 +104,7 @@ class ChatCubit extends Cubit<ChatState> {
     _timer?.cancel();
     _imageSubscription?.cancel();
     chatListChanges.removeListener(_changed);
+    channelArchiveChanges.removeListener(_changed);
     _revision++;
     return super.close();
   }
@@ -102,11 +121,39 @@ class ChatCubit extends Cubit<ChatState> {
     _loading = true;
     final generation = ++_loadGeneration;
     final revision = _revision;
-    final hadData = state is ChatLoaded;
+    final previous = state;
+    final hadData = previous is ChatLoaded;
     if (!silent || !hadData) emit(const ChatLoading());
     try {
-      final conversations = await _repository.getConversations();
-      if (!isClosed && revision == _revision) emit(ChatLoaded(conversations));
+      late List<ChatConversationModel> conversations;
+      final repository = _repository;
+      var archived = hadData ? previous.archived : <ChatConversationModel>[];
+      String? archiveError;
+      await Future.wait<void>([
+        _repository.getConversations().then<void>((items) {
+          conversations = items;
+        }),
+        if (repository is ChannelArchiveRepository)
+          (() async {
+            try {
+              archived = await (repository as ChannelArchiveRepository)
+                  .getChannels(archived: true);
+            } catch (error) {
+              archiveError = error is ChatException
+                  ? error.message
+                  : 'Не удалось загрузить каналы.';
+            }
+          })(),
+      ]);
+      if (!isClosed && revision == _revision) {
+        emit(
+          ChatLoaded(
+            conversations,
+            archived: archived,
+            archiveError: archiveError,
+          ),
+        );
+      }
     } catch (error) {
       if (!isClosed && revision == _revision && !(silent && hadData)) {
         emit(
@@ -135,19 +182,32 @@ class ChatCubit extends Cubit<ChatState> {
     }
     _revision++;
     final revision = _revision;
-    emit(ChatLoaded(current.conversations, isCreating: true));
+    emit(
+      ChatLoaded(
+        current.conversations,
+        isCreating: true,
+        archived: current.archived,
+        archiveError: current.archiveError,
+      ),
+    );
     try {
       final channel = await _repository.createChannel(
         name: name,
         parentId: parentId,
       );
       if (isClosed || revision != _revision) return false;
-      emit(ChatLoaded([...current.conversations, channel]));
+      emit(
+        ChatLoaded(
+          [...current.conversations, channel],
+          archived: current.archived,
+          archiveError: current.archiveError,
+        ),
+      );
       notifyChatListChanges();
       return true;
     } catch (_) {
       if (!isClosed && revision == _revision) {
-        emit(ChatLoaded(current.conversations));
+        emit(current);
       }
       return false;
     }

@@ -18,6 +18,39 @@ import 'package:jospar/features/workspaces/domain/entities/workspace_model.dart'
 
 void main() {
   test(
+    'task creation retains storage attachments and selects the source project',
+    () async {
+      final repository = CreationFakeRepository()..includeSecondProject = true;
+      final cubit = TaskCreationCubit(repository);
+      addTearDown(cubit.close);
+      cubit.addInitialAttachments(const [
+        (
+          id: 'a',
+          name: 'a.txt',
+          size: 1,
+          type: 'text/plain',
+          dataUrl: 'data:text/plain;base64,QQ==',
+        ),
+        (
+          id: 'b',
+          name: 'b.txt',
+          size: 1,
+          type: 'text/plain',
+          dataUrl: 'data:text/plain;base64,Qg==',
+        ),
+      ]);
+      await cubit.initialize(workspaceId: 'w', projectId: 'second');
+      expect(cubit.state.draft.projectId, 'second');
+      cubit.change(cubit.state.draft.copyWith(title: 'Вложения'));
+      expect(await cubit.submit(), isNotNull);
+      expect(repository.requests.single.files.map((file) => file.name), [
+        'a.txt',
+        'b.txt',
+      ]);
+    },
+  );
+
+  test(
     'workspace/project switches clear dependent selections and ignore stale responses',
     () async {
       final repository = CreationFakeRepository();
@@ -210,6 +243,7 @@ void main() {
 class CreationFakeRepository implements TaskCreationRepository {
   final requests = <TaskCreationRequest>[];
   bool fail = false;
+  bool includeSecondProject = false;
   Completer<TaskCreationOptions>? pending;
   Completer<TaskCreationResult>? creation;
   TaskCreationOptions get defaultOptions => const TaskCreationOptions(
@@ -247,6 +281,15 @@ class CreationFakeRepository implements TaskCreationRepository {
       start: null,
       end: null,
     ),
+    if (includeSecondProject)
+      ProjectModel(
+        id: 'second',
+        code: 'P2',
+        name: 'Second',
+        workspaceId: workspaceId,
+        start: null,
+        end: null,
+      ),
   ];
   @override
   Future<TaskCreationOptions> options(

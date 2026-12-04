@@ -14,7 +14,7 @@ import '../../domain/repositories/kanban_repository.dart';
 import '../../domain/repositories/task_move_repository.dart';
 import '../cubit/kanban_state.dart';
 
-enum TaskMoveDestination { inbox, planner }
+enum TaskMoveDestination { planner }
 
 enum _LoadStage { catalog, projects, columns }
 
@@ -357,17 +357,6 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ListTile(
-                        key: const Key('task-move-inbox'),
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(LucideIcons.inbox),
-                        title: Text(tr(context, 'Добавить в Inbox')),
-                        enabled: !_saving && available,
-                        onTap: () =>
-                            Navigator.pop(context, TaskMoveDestination.inbox),
-                      ),
                       ListTile(
                         key: const Key('task-move-planner'),
                         dense: true,

@@ -37,6 +37,37 @@ void main() {
   });
 
   test(
+    'notification conversations load and mark read in their own workspace',
+    () async {
+      final dio = Dio();
+      final repository = ChatRepositoryImpl(
+        dio,
+        const _Workspace(),
+        workspaceId: 'other',
+      );
+      addTearDown(repository.dispose);
+      addTearDown(dio.close);
+      final requests = <RequestOptions>[];
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            requests.add(request);
+            handler.resolve(Response(requestOptions: request, data: []));
+          },
+        ),
+      );
+      await repository.getMessages('channel');
+      await repository.markRead('channel');
+      expect(requests.first.queryParameters['workspaceId'], 'other');
+      expect(requests.last.data['workspaceId'], 'other');
+      expect(requests.map((request) => request.headers['X-Workspace-Id']), [
+        'other',
+        'other',
+      ]);
+    },
+  );
+
+  test(
     'thread summaries match channels, subchannels and DMs by thread ID, not last author',
     () async {
       final dio = Dio();

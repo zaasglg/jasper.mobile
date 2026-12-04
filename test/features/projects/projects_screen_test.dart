@@ -378,6 +378,7 @@ void main() {
     expect(find.text('Орбита'), findsOneWidget);
     expect(find.byType(ChoiceChip), findsNothing);
     expect(find.text('Ботаника'), findsOneWidget);
+    expect(find.byKey(const Key('projects-project-filter')), findsNothing);
     await tester.tap(find.byKey(const Key('projects-list-view')));
     await tester.pumpAndSettle();
     expect(find.text('Выполнено'), findsNothing);

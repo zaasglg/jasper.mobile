@@ -384,7 +384,7 @@ void main() {
   });
 
   testWidgets(
-    'move page offers Inbox and planner; back cancels without writes',
+    'move page offers planner without Inbox; back cancels without writes',
     (tester) async {
       final api = _Api();
       final result = _setup(api);
@@ -394,7 +394,7 @@ void main() {
       await showBoard(tester, result.cubit);
       await openMove(tester);
       expect(find.byType(BottomSheet), findsNothing);
-      expect(find.byKey(const Key('task-move-inbox')), findsOneWidget);
+      expect(find.byKey(const Key('task-move-inbox')), findsNothing);
       expect(find.byKey(const Key('task-move-planner')), findsOneWidget);
       await tester.tap(find.byKey(const Key('task-move-back')));
       await tester.pumpAndSettle();

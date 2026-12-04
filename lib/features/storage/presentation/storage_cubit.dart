@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -142,14 +143,25 @@ class StorageCubit extends Cubit<StorageState> {
     }
   }
 
-  Future<void> favorite(StorageItem item) => action(() async {
-    final selected = !state.favorites.contains(item.id);
-    await repository.setFavorite(scope, item, selected);
-    if (isClosed) return;
-    final ids = {...state.favorites};
-    selected ? ids.add(item.id) : ids.remove(item.id);
-    emit(state.copyWith(favorites: ids));
-  });
+  Future<void> favorite(StorageItem item) =>
+      setFavorites([item], !state.favorites.contains(item.id));
+
+  Future<void> setFavorites(List<StorageItem> items, bool selected) =>
+      action(() async {
+        for (final item in items) {
+          if (isClosed) return;
+          if (state.favorites.contains(item.id) == selected) continue;
+          await repository.setFavorite(scope, item, selected);
+          if (isClosed) return;
+          final ids = {...state.favorites};
+          selected ? ids.add(item.id) : ids.remove(item.id);
+          emit(state.copyWith(favorites: ids));
+        }
+      });
+
+  Future<Uint8List> readBytes(StorageItem item) =>
+      repository.bytes(scope, item, cancelToken: _actionToken);
+
   Future<void> delete(StorageItem item) => action(() async {
     await repository.deleteMessage(scope, item);
     if (!isClosed) {

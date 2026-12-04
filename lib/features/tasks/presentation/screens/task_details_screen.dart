@@ -47,10 +47,16 @@ import '../widgets/task_timing_panel.dart';
 import '../widgets/task_checklists_editor.dart';
 
 class TaskDetailsScreen extends StatefulWidget {
-  const TaskDetailsScreen({super.key, required this.taskId, this.task});
+  const TaskDetailsScreen({
+    super.key,
+    required this.taskId,
+    this.task,
+    this.focusDiscussion = false,
+  });
 
   final String taskId;
   final ProjectTaskModel? task;
+  final bool focusDiscussion;
 
   @override
   State<TaskDetailsScreen> createState() => _TaskDetailsScreenState();
@@ -58,6 +64,21 @@ class TaskDetailsScreen extends StatefulWidget {
 
 class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   final TextEditingController _commentController = TextEditingController();
+  final _discussionFocus = FocusNode();
+  final _discussionInput = GlobalKey();
+  bool _discussionFocused = false;
+
+  void _focusReply() {
+    if (!widget.focusDiscussion || _discussionFocused) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final input = _discussionInput.currentContext;
+      if (!mounted || input == null || _discussionFocused) return;
+      _discussionFocused = true;
+      _discussionFocus.requestFocus();
+      Scrollable.ensureVisible(input, alignment: .5);
+    });
+  }
+
   bool _showHistory = false;
   bool _filesGrid = false;
   bool _pickingFiles = false;
@@ -177,6 +198,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   @override
   void dispose() {
     _commentController.dispose();
+    _discussionFocus.dispose();
     super.dispose();
   }
 
@@ -200,6 +222,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
           );
       },
       builder: (context, state) {
+        if (state.status == TaskDetailsStatus.success) _focusReply();
         final task = state.task ?? widget.task;
         return Scaffold(
           backgroundColor: AppColors.of(context).canvas,
@@ -280,148 +303,154 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       );
     }
 
+    const physics = AlwaysScrollableScrollPhysics(
+      parent: BouncingScrollPhysics(),
+    );
+    final padding = EdgeInsets.fromLTRB(
+      AppSpacing.md,
+      AppSpacing.sm,
+      AppSpacing.md,
+      AppSpacing.xl + MediaQuery.paddingOf(context).bottom,
+    );
+    final sections = <Widget>[
+      if (state.status == TaskDetailsStatus.failure)
+        _InlineError(message: state.errorMessage ?? 'Ошибка загрузки'),
+      _TaskHeader(
+        task: task,
+        isSaving: state.isSaving,
+        labels: state.visibleLabels,
+        columnName: taskColumnLabel(task.status, columns: state.columns),
+        onToggleCompleted: context.read<TaskDetailsCubit>().toggleCompleted,
+      ),
+      const SizedBox(height: 12),
+      _Description(
+        value: state.detail.description,
+        onTap: () => _editDescription(state.detail.description),
+      ),
+      const SizedBox(height: 14),
+      _MetadataStrip(
+        task: task,
+        detail: state.detail,
+        onDeadlineTap: () => _selectDeadline(task.end),
+        onTimingTap: state.isSaving
+            ? null
+            : () => _editTiming(
+                state.detail.estimateMinutes ?? (task.estimate * 60).round(),
+              ),
+        onAssigneesTap: state.isSaving
+            ? null
+            : () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                showDragHandle: true,
+                builder: (_) => TaskAssigneesEditor(
+                  cubit: context.read<TaskDetailsCubit>(),
+                ),
+              ),
+      ),
+      TaskLocationSection(
+        location: TaskLocationModel.parse(state.detail.raw['location']),
+        cubit: context.read<TaskDetailsCubit>(),
+        enabled: !state.isSaving,
+      ),
+      const SizedBox(height: 12),
+      TaskRelationships(
+        task: task,
+        cubit: context.read<TaskDetailsCubit>(),
+        enabled: !state.isSaving,
+      ),
+      const SizedBox(height: 18),
+      _ExpandableSection(
+        icon: LucideIcons.chartNoAxesCombined,
+        title: 'Ресурс',
+        count: (state.resources.length / 2).ceil(),
+        onAdd: state.isSaving
+            ? null
+            : () => context.read<TaskDetailsCubit>().createResourcePair(),
+        initiallyExpanded: state.resources.isNotEmpty,
+        child: TaskResourcePairs(resources: state.resources),
+      ),
+      _ExpandableSection(
+        icon: LucideIcons.listChecks,
+        title: 'Чек-листы',
+        count: state.detail.checklistTotal,
+        progress: state.detail.checklistProgress,
+        initiallyExpanded: state.detail.checklists.isNotEmpty,
+        onAdd: state.isSaving
+            ? null
+            : () => setState(() => _addingChecklist = true),
+        child: TaskChecklistsEditor(
+          checklists: state.detail.checklists,
+          enabled: !state.isSaving,
+          showCreation: _addingChecklist,
+          onCloseCreation: () => setState(() => _addingChecklist = false),
+        ),
+      ),
+      _ExpandableSection(
+        icon: LucideIcons.messageSquare,
+        title: 'Обсуждение',
+        count: state.detail.comments.length,
+        initiallyExpanded:
+            widget.focusDiscussion || state.detail.comments.isNotEmpty,
+        child: _Discussion(
+          currentUserId: state.currentUser?.id,
+          comments: state.detail.comments,
+          controller: _commentController,
+          inputKey: _discussionInput,
+          focusNode: _discussionFocus,
+          isSending: state.isSaving || _pickingCommentFiles,
+          onSend: _sendComment,
+          draftFiles: _commentFiles,
+          onAttach: _pickCommentFiles,
+          onRemove: (file) => setState(() => _commentFiles.remove(file)),
+          onOpenFile: _previewFile,
+        ),
+      ),
+      const SizedBox(height: 10),
+      _DetailTabs(
+        historySelected: _showHistory,
+        filesGrid: _filesGrid,
+        onViewChanged: (value) => setState(() => _filesGrid = value),
+        fileCount: state.detail.files.length,
+        historyCount: state.history.length,
+        onChanged: (value) => setState(() => _showHistory = value),
+      ),
+      const SizedBox(height: 8),
+      AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        child: _showHistory
+            ? _History(
+                key: const ValueKey<String>('history'),
+                entries: state.history,
+              )
+            : TaskFilesSection(
+                key: const ValueKey<String>('files'),
+                files: state.detail.files,
+                grid: _filesGrid,
+                uploading: _pickingFiles || state.isSaving,
+                onAdd: _pickFiles,
+                onOpen: _previewFile,
+              ),
+      ),
+    ];
     return Stack(
       children: <Widget>[
         RefreshIndicator.adaptive(
           onRefresh: context.read<TaskDetailsCubit>().refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
-            ),
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.sm,
-              AppSpacing.md,
-              AppSpacing.xl + MediaQuery.paddingOf(context).bottom,
-            ),
-            children: <Widget>[
-              if (state.status == TaskDetailsStatus.failure)
-                _InlineError(message: state.errorMessage ?? 'Ошибка загрузки'),
-              _TaskHeader(
-                task: task,
-                isSaving: state.isSaving,
-                labels: state.visibleLabels,
-                columnName: taskColumnLabel(
-                  task.status,
-                  columns: state.columns,
+          child: widget.focusDiscussion
+              ? SingleChildScrollView(
+                  physics: physics,
+                  padding: padding,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: sections,
+                  ),
+                )
+              : ListView(
+                  physics: physics,
+                  padding: padding,
+                  children: sections,
                 ),
-                onToggleCompleted: context
-                    .read<TaskDetailsCubit>()
-                    .toggleCompleted,
-              ),
-              const SizedBox(height: 12),
-              _Description(
-                value: state.detail.description,
-                onTap: () => _editDescription(state.detail.description),
-              ),
-              const SizedBox(height: 14),
-              _MetadataStrip(
-                task: task,
-                detail: state.detail,
-                onDeadlineTap: () => _selectDeadline(task.end),
-                onTimingTap: state.isSaving
-                    ? null
-                    : () => _editTiming(
-                        state.detail.estimateMinutes ??
-                            (task.estimate * 60).round(),
-                      ),
-                onAssigneesTap: state.isSaving
-                    ? null
-                    : () => showModalBottomSheet<void>(
-                        context: context,
-                        isScrollControlled: true,
-                        showDragHandle: true,
-                        builder: (_) => TaskAssigneesEditor(
-                          cubit: context.read<TaskDetailsCubit>(),
-                        ),
-                      ),
-              ),
-              TaskLocationSection(
-                location: TaskLocationModel.parse(state.detail.raw['location']),
-                cubit: context.read<TaskDetailsCubit>(),
-                enabled: !state.isSaving,
-              ),
-              const SizedBox(height: 12),
-              TaskRelationships(
-                task: task,
-                cubit: context.read<TaskDetailsCubit>(),
-                enabled: !state.isSaving,
-              ),
-              const SizedBox(height: 18),
-              _ExpandableSection(
-                icon: LucideIcons.chartNoAxesCombined,
-                title: 'Ресурс',
-                count: (state.resources.length / 2).ceil(),
-                onAdd: state.isSaving
-                    ? null
-                    : () =>
-                          context.read<TaskDetailsCubit>().createResourcePair(),
-                initiallyExpanded: state.resources.isNotEmpty,
-                child: TaskResourcePairs(resources: state.resources),
-              ),
-              _ExpandableSection(
-                icon: LucideIcons.listChecks,
-                title: 'Чек-листы',
-                count: state.detail.checklistTotal,
-                progress: state.detail.checklistProgress,
-                initiallyExpanded: state.detail.checklists.isNotEmpty,
-                onAdd: state.isSaving
-                    ? null
-                    : () => setState(() => _addingChecklist = true),
-                child: TaskChecklistsEditor(
-                  checklists: state.detail.checklists,
-                  enabled: !state.isSaving,
-                  showCreation: _addingChecklist,
-                  onCloseCreation: () =>
-                      setState(() => _addingChecklist = false),
-                ),
-              ),
-              _ExpandableSection(
-                icon: LucideIcons.messageSquare,
-                title: 'Обсуждение',
-                count: state.detail.comments.length,
-                initiallyExpanded: state.detail.comments.isNotEmpty,
-                child: _Discussion(
-                  currentUserId: state.currentUser?.id,
-                  comments: state.detail.comments,
-                  controller: _commentController,
-                  isSending: state.isSaving || _pickingCommentFiles,
-                  onSend: _sendComment,
-                  draftFiles: _commentFiles,
-                  onAttach: _pickCommentFiles,
-                  onRemove: (file) =>
-                      setState(() => _commentFiles.remove(file)),
-                  onOpenFile: _previewFile,
-                ),
-              ),
-              const SizedBox(height: 10),
-              _DetailTabs(
-                historySelected: _showHistory,
-                filesGrid: _filesGrid,
-                onViewChanged: (value) => setState(() => _filesGrid = value),
-                fileCount: state.detail.files.length,
-                historyCount: state.history.length,
-                onChanged: (value) => setState(() => _showHistory = value),
-              ),
-              const SizedBox(height: 8),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                child: _showHistory
-                    ? _History(
-                        key: const ValueKey<String>('history'),
-                        entries: state.history,
-                      )
-                    : TaskFilesSection(
-                        key: const ValueKey<String>('files'),
-                        files: state.detail.files,
-                        grid: _filesGrid,
-                        uploading: _pickingFiles || state.isSaving,
-                        onAdd: _pickFiles,
-                        onOpen: _previewFile,
-                      ),
-              ),
-            ],
-          ),
         ),
         if (state.isSaving)
           const Positioned(
@@ -756,13 +785,14 @@ class _MetadataStrip extends StatelessWidget {
                 ),
               ),
             ),
-            SizedBox(
-              width: constraints.maxWidth,
-              child: TaskTimingPanel(
-                cubit: context.read<TaskDetailsCubit>(),
-                onEdit: onTimingTap ?? () {},
+            if (task.isTimingEnabled)
+              SizedBox(
+                width: constraints.maxWidth,
+                child: TaskTimingPanel(
+                  cubit: context.read<TaskDetailsCubit>(),
+                  onEdit: onTimingTap ?? () {},
+                ),
               ),
-            ),
           ],
         );
       },
@@ -1037,6 +1067,8 @@ class _Discussion extends StatelessWidget {
   const _Discussion({
     required this.comments,
     required this.controller,
+    required this.inputKey,
+    required this.focusNode,
     required this.isSending,
     required this.onSend,
     this.currentUserId,
@@ -1051,6 +1083,8 @@ class _Discussion extends StatelessWidget {
 
   final List<TaskCommentModel> comments;
   final TextEditingController controller;
+  final GlobalKey inputKey;
+  final FocusNode focusNode;
   final bool isSending;
   final VoidCallback onSend;
   final String? currentUserId;
@@ -1105,24 +1139,28 @@ class _Discussion extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                key: const Key('discussion_input'),
-                controller: controller,
-                enabled: !isSending,
-                minLines: 1,
-                maxLines: 4,
-                style: AppTypography.body(context),
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  hintText: tr(context, 'Написать комментарий…'),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.smMd,
+              KeyedSubtree(
+                key: inputKey,
+                child: TextField(
+                  key: const Key('discussion_input'),
+                  controller: controller,
+                  focusNode: focusNode,
+                  enabled: !isSending,
+                  minLines: 1,
+                  maxLines: 4,
+                  style: AppTypography.body(context),
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    hintText: tr(context, 'Написать комментарий…'),
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.smMd,
+                    ),
                   ),
                 ),
               ),

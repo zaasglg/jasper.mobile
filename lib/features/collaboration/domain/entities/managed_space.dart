@@ -5,6 +5,7 @@ class ManagedSpace extends Equatable {
     required this.id,
     required this.name,
     this.workspaceId,
+    this.parentId,
     this.code,
     this.description,
     this.color,
@@ -14,6 +15,7 @@ class ManagedSpace extends Equatable {
   final String id;
   final String name;
   final String? workspaceId;
+  final String? parentId;
   final String? code;
   final String? description;
   final String? color;
@@ -23,6 +25,7 @@ class ManagedSpace extends Equatable {
     String? id,
     String? name,
     String? workspaceId,
+    String? parentId,
     String? code,
     String? description,
     String? color,
@@ -32,6 +35,7 @@ class ManagedSpace extends Equatable {
     id: id ?? this.id,
     name: name ?? this.name,
     workspaceId: workspaceId ?? this.workspaceId,
+    parentId: parentId ?? this.parentId,
     code: code ?? this.code,
     description: description ?? this.description,
     color: color ?? this.color,
@@ -43,6 +47,7 @@ class ManagedSpace extends Equatable {
     id,
     name,
     workspaceId,
+    parentId,
     code,
     description,
     color,

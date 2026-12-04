@@ -11,6 +11,12 @@ class ChatConversationModel extends Equatable {
     this.email,
     this.username,
     this.imageUrl,
+    this.workspaceId,
+    this.archivedAt,
+    this.archivedByParentId,
+    this.canManage = false,
+    this.canWrite = true,
+    this.isSystem = false,
     this.parentId,
     this.isOnline = false,
     this.unreadCount = 0,
@@ -28,6 +34,12 @@ class ChatConversationModel extends Equatable {
         email: _contactValue(json['email']),
         username: _contactValue(json['username']),
         imageUrl: json['imageUrl'] as String?,
+        workspaceId: json['workspaceId']?.toString(),
+        archivedAt: DateTime.tryParse(json['archivedAt']?.toString() ?? ''),
+        archivedByParentId: json['archivedByParentId']?.toString(),
+        canManage: json['canManage'] == true,
+        canWrite: json['canWrite'] != false,
+        isSystem: json['isSystem'] == true,
         parentId: json['parentId'] as String?,
         isOnline: json['isOnline'] == true,
         unreadCount: _integer(json, const ['unreadCount']),
@@ -47,6 +59,12 @@ class ChatConversationModel extends Equatable {
       title: _string(json, const ['name', 'title']) ?? 'Канал',
       isChannel: true,
       imageUrl: _string(json, const ['imageUrl']),
+      workspaceId: json['workspaceId']?.toString(),
+      archivedAt: DateTime.tryParse(json['archivedAt']?.toString() ?? ''),
+      archivedByParentId: json['archivedByParentId']?.toString(),
+      canManage: json['canManage'] == true,
+      canWrite: json['canWrite'] != false,
+      isSystem: json['isSystem'] == true,
       parentId: _string(json, const ['parentId', 'parent_id']),
       unreadCount: _integer(json, const ['unreadCount', 'unread_count']),
     );
@@ -105,11 +123,22 @@ class ChatConversationModel extends Equatable {
   final String? email;
   final String? username;
   final String? imageUrl;
+  final String? workspaceId;
+  final DateTime? archivedAt;
+  final String? archivedByParentId;
+  final bool canManage;
+  final bool canWrite;
+  final bool isSystem;
   final String? parentId;
   final bool isOnline;
   final int unreadCount;
   final bool hasThread;
   final ChatMessagePreviewModel? lastMessage;
+
+  bool get isArchived => archivedAt != null;
+  bool get isReadOnly => isChannel && (isArchived || !canWrite);
+  bool get canChangeArchive =>
+      isChannel && canManage && !isSystem && title != 'general';
 
   String get initials {
     final words = title.trim().split(RegExp(r'\s+'));
@@ -130,6 +159,12 @@ class ChatConversationModel extends Equatable {
     'email': email,
     'username': username,
     'imageUrl': imageUrl,
+    'workspaceId': workspaceId,
+    'archivedAt': archivedAt?.toIso8601String(),
+    'archivedByParentId': archivedByParentId,
+    'canManage': canManage,
+    'canWrite': canWrite,
+    'isSystem': isSystem,
     'parentId': parentId,
     'isOnline': isOnline,
     'unreadCount': unreadCount,
@@ -140,6 +175,7 @@ class ChatConversationModel extends Equatable {
   static const _unchanged = Object();
   ChatConversationModel copyWith({
     String? threadId,
+    bool? canWrite,
     int? unreadCount,
     Object? email = _unchanged,
     Object? username = _unchanged,
@@ -159,6 +195,12 @@ class ChatConversationModel extends Equatable {
       imageUrl: identical(imageUrl, _unchanged)
           ? this.imageUrl
           : imageUrl as String?,
+      workspaceId: workspaceId,
+      archivedAt: archivedAt,
+      archivedByParentId: archivedByParentId,
+      canManage: canManage,
+      canWrite: canWrite ?? this.canWrite,
+      isSystem: isSystem,
       parentId: parentId,
       isOnline: isOnline,
       unreadCount: unreadCount ?? this.unreadCount,
@@ -202,6 +244,12 @@ class ChatConversationModel extends Equatable {
     email,
     username,
     imageUrl,
+    workspaceId,
+    archivedAt,
+    archivedByParentId,
+    canManage,
+    canWrite,
+    isSystem,
     parentId,
     isOnline,
     unreadCount,

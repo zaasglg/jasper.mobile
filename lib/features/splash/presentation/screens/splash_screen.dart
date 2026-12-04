@@ -122,7 +122,7 @@ class _SplashScreenState extends State<SplashScreen>
               const AppLogo(height: 48),
               const SizedBox(height: 12),
               Text(
-                'Work, organized.',
+                'Work, organize.',
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w400,

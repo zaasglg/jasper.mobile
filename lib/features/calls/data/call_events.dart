@@ -4,7 +4,8 @@ import 'package:dio/dio.dart';
 
 /// Reconnects the event stream without polling the incoming-calls endpoint.
 class CallEvents {
-  CallEvents(this.dio, this.onChange);
+  CallEvents(this.dio, this.onChange, {this.onChannelsChange});
+  final void Function()? onChannelsChange;
   final Dio dio;
   final void Function() onChange;
   CancelToken? _token;
@@ -44,9 +45,13 @@ class CallEvents {
           if (event == 'ready') {
             _delay = 1;
             onChange();
+            onChannelsChange?.call();
           } else if (event == 'change') {
             final data = jsonDecode(line.substring(5));
             if (data is Map && data['topic'] == 'calls') onChange();
+            if (data is Map && data['topic'] == 'channels') {
+              onChannelsChange?.call();
+            }
           }
         }
         if (line.isEmpty) event = '';

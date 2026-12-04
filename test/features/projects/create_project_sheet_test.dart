@@ -1,3 +1,4 @@
+import 'package:jospar/core/theme/app_theme.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
 import 'package:jospar/features/projects/domain/entities/create_project_request.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,30 @@ import 'package:jospar/features/workspaces/domain/entities/workspace_model.dart'
 void main() {
   const sales = WorkspaceModel(id: 'w1', name: 'Продажи', color: '#2ab870');
   const support = WorkspaceModel(id: 'w2', name: 'Поддержка', color: '#3b82c4');
+
+  testWidgets('dark project form uses themed fields and workspace menu', (
+    tester,
+  ) async {
+    final cubit = ProjectsCubit(_RecordingProjectRepository());
+    addTearDown(cubit.close);
+    await _pumpSheet(tester, cubit, [sales, support], theme: AppTheme.dark);
+    const colors = AppPalette(true);
+    for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
+      expect(field.decoration!.fillColor, colors.subtleSurface);
+      expect(field.style!.color, colors.ink);
+    }
+    final menu = find.byKey(const Key('project_workspace_dropdown'));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    final dropdown = tester.widget<DropdownButton<WorkspaceModel>>(
+      find.descendant(
+        of: menu,
+        matching: find.byType(DropdownButton<WorkspaceModel>),
+      ),
+    );
+    expect(dropdown.dropdownColor, colors.quietSurface);
+    expect(find.text('Поддержка'), findsOneWidget);
+  });
 
   testWidgets('create form validates required fields without an API call', (
     tester,
@@ -73,36 +98,41 @@ void main() {
     expect(repository.lastRequest?.isPinned, isFalse);
     await cubit.close();
   });
-  testWidgets('subproject creation passes parent and locks workspace', (
-    tester,
-  ) async {
-    final repository = _RecordingProjectRepository();
-    final cubit = ProjectsCubit(repository);
-    await cubit.loadForWorkspace(sales.id);
-    const parent = ProjectModel(
-      id: 'parent',
-      code: 'PR',
-      name: 'Основной',
-      workspaceId: 'w1',
-      start: null,
-      end: null,
-    );
-    await _pumpSheet(tester, cubit, [sales, support], parent: parent);
-    expect(find.text('Подпроект: Основной'), findsOneWidget);
-    await tester.enterText(
-      find.descendant(
-        of: find.byKey(const Key('project_name_field')),
-        matching: find.byType(TextFormField),
-      ),
-      'Подпроект',
-    );
-    await tester.ensureVisible(find.byKey(const Key('submit_project_button')));
-    await tester.tap(find.byKey(const Key('submit_project_button')));
-    await tester.pumpAndSettle();
-    expect(repository.lastRequest?.parentId, 'parent');
-    expect(repository.lastRequest?.workspaceId, 'w1');
-    await cubit.close();
-  });
+  testWidgets(
+    'subproject hides the workspace picker and inherits the parent workspace',
+    (tester) async {
+      final repository = _RecordingProjectRepository();
+      final cubit = ProjectsCubit(repository);
+      await cubit.loadForWorkspace(sales.id);
+      const parent = ProjectModel(
+        id: 'parent',
+        code: 'PR',
+        name: 'Основной',
+        workspaceId: 'w1',
+        start: null,
+        end: null,
+      );
+      await _pumpSheet(tester, cubit, [support, sales], parent: parent);
+      expect(find.byKey(const Key('project_workspace_dropdown')), findsNothing);
+      expect(find.text('Новый подпроект'), findsOneWidget);
+      expect(find.text('Родительский проект: Основной'), findsOneWidget);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const Key('project_name_field')),
+          matching: find.byType(TextFormField),
+        ),
+        'Подпроект',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('submit_project_button')),
+      );
+      await tester.tap(find.byKey(const Key('submit_project_button')));
+      await tester.pumpAndSettle();
+      expect(repository.lastRequest?.parentId, 'parent');
+      expect(repository.lastRequest?.workspaceId, 'w1');
+      await cubit.close();
+    },
+  );
 }
 
 Future<void> _pumpSheet(
@@ -110,9 +140,11 @@ Future<void> _pumpSheet(
   ProjectsCubit cubit,
   List<WorkspaceModel> workspaces, {
   ProjectModel? parent,
+  ThemeData? theme,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
+      theme: theme,
       home: Scaffold(
         body: BlocProvider<ProjectsCubit>.value(
           value: cubit,

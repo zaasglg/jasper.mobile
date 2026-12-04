@@ -21,7 +21,6 @@ import 'task_card_actions.dart';
 import 'task_share_sheet.dart';
 import 'task_move_sheet.dart';
 import '../screens/task_move_screen.dart';
-import 'project_task_inbox_sheet.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../data/models/card_view_settings.dart';
 import '../../data/storage/card_view_storage.dart';
@@ -958,9 +957,7 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
         cubit.state.projectId != projectId) {
       return;
     }
-    if (destination == TaskMoveDestination.inbox) {
-      await showProjectTaskInboxSheet(context, task);
-    } else if (destination == TaskMoveDestination.planner) {
+    if (destination == TaskMoveDestination.planner) {
       await showScheduleProjectTask(context, task);
     }
   }

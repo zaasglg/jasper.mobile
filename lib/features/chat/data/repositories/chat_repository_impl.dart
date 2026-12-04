@@ -18,6 +18,8 @@ import '../models/chat_interaction_models.dart';
 class ChatRepositoryImpl
     implements
         ChatRepository,
+        WorkspaceChatLookup,
+        ChannelArchiveRepository,
         ChatOutboxRepository,
         ChannelImageRepository,
         ChannelMembersRepository,
@@ -25,7 +27,14 @@ class ChatRepositoryImpl
         ChatInteractionRepository,
         ChatRefreshRepository,
         ChatThreadActionsRepository {
-  ChatRepositoryImpl(this._dio, this._workspaceStorage);
+  ChatRepositoryImpl(this._dio, this._workspaceStorage, {String? workspaceId})
+    : _scopedWorkspaceId = workspaceId;
+  final String? _scopedWorkspaceId;
+  Map<String, String>? get _scopeHeaders {
+    final workspaceId = _scopedWorkspaceId;
+    return workspaceId == null ? null : {'X-Workspace-Id': workspaceId};
+  }
+
   final Dio _dio;
   final WorkspaceSelectionStorage _workspaceStorage;
   final _outboxStorage = const FlutterSecureStorage();
@@ -174,8 +183,12 @@ class ChatRepositoryImpl
       }
       await _savePending(key, message, remove: true);
       return result;
-    } catch (_) {
+    } catch (error) {
       await _savePending(key, message.copyWith(deliveryStatus: 'failed'));
+      if (error is DioException) {
+        final mapped = _chatError(error, 'Не удалось отправить сообщение.');
+        if (mapped.code == 'CHANNEL_ARCHIVED') throw mapped;
+      }
       rethrow;
     } finally {
       _sendingClients.remove(message.clientId);
@@ -359,9 +372,7 @@ class ChatRepositoryImpl
         _object(response.data, const ['data', 'message']),
       );
     } on DioException catch (error) {
-      throw ChatException(
-        _errorMessage(error, 'Не удалось сохранить действие.'),
-      );
+      throw _chatError(error, 'Не удалось сохранить действие.');
     }
   }
 
@@ -397,9 +408,7 @@ class ChatRepositoryImpl
           throw const ChatException('Вложение недоступно для пересылки.');
         }
       } on DioException catch (error) {
-        throw ChatException(
-          _errorMessage(error, 'Не удалось загрузить вложение.'),
-        );
+        throw _chatError(error, 'Не удалось загрузить вложение.');
       }
     }
     return sendMessage(
@@ -427,17 +436,10 @@ class ChatRepositoryImpl
       await _dio.request<dynamic>(
         path,
         data: data,
-        options: Options(method: method),
+        options: Options(method: method, headers: _scopeHeaders),
       );
     } on DioException catch (error) {
-      throw ChatException(
-        _errorMessage(
-          error,
-          error.response?.statusCode == 403
-              ? 'Недостаточно прав для этого действия.'
-              : 'Не удалось выполнить действие.',
-        ),
-      );
+      throw _chatError(error, 'Не удалось выполнить действие.');
     }
   }
 
@@ -515,9 +517,7 @@ class ChatRepositoryImpl
           .where((member) => member.userId.isNotEmpty)
           .toList();
     } on DioException catch (error) {
-      throw ChatException(
-        _errorMessage(error, 'Не удалось загрузить участников workspace.'),
-      );
+      throw _chatError(error, 'Не удалось загрузить участников workspace.');
     }
   }
 
@@ -530,23 +530,77 @@ class ChatRepositoryImpl
       );
 
   @override
-  Future<List<ChatConversationModel>> getConversations() async {
+  Future<List<ChatConversationModel>> getConversations() async =>
+      getWorkspaceConversations(await _workspaceId());
+
+  @override
+  Future<List<ChatConversationModel>> getChannels({
+    required bool archived,
+  }) async {
+    final workspaceId = await _workspaceId();
+    try {
+      final result = await _dio.get<dynamic>(
+        archived ? 'channels/archived' : 'channels',
+        queryParameters: {'workspaceId': workspaceId},
+        options: Options(headers: {'X-Workspace-Id': workspaceId}),
+      );
+      return [
+        for (final item in _items(result.data).whereType<Map>())
+          ChatConversationModel.fromChannelJson({
+            'workspaceId': workspaceId,
+            ...Map<String, dynamic>.from(item),
+          }),
+      ];
+    } on DioException catch (error) {
+      throw _chatError(error, 'Не удалось загрузить каналы.');
+    }
+  }
+
+  @override
+  Future<void> setChannelArchived(
+    ChatConversationModel channel,
+    bool archived,
+  ) async {
+    if (!channel.canChangeArchive) {
+      throw const ChatException('Недостаточно прав для этого действия.');
+    }
+    final workspaceId = await _workspaceId();
+    if (channel.workspaceId != null && channel.workspaceId != workspaceId) {
+      throw const ChatException('Рабочее пространство изменилось.');
+    }
+    try {
+      await _dio.patch<dynamic>(
+        'channels/${Uri.encodeComponent(channel.id)}/${archived ? 'archive' : 'restore'}',
+        options: Options(headers: {'X-Workspace-Id': workspaceId}),
+      );
+    } on DioException catch (error) {
+      throw _chatError(error, 'Не удалось изменить статус канала.');
+    }
+  }
+
+  @override
+  Future<List<ChatConversationModel>> getWorkspaceConversations(
+    String workspaceId,
+  ) async {
     _checkImageSession();
     final imageRevision = _writeRevision, imageSession = _imageSession;
-    final workspaceId = await _workspaceId();
+    final options = Options(headers: {'X-Workspace-Id': workspaceId});
     try {
       final responses = await Future.wait([
         _dio.get<dynamic>(
           'channels',
           queryParameters: {'workspaceId': workspaceId},
+          options: options,
         ),
         _dio.get<dynamic>(
           'users/messenger-candidates',
           queryParameters: {'workspaceId': workspaceId},
+          options: options,
         ),
         _dio.get<dynamic>(
           'messages/threads',
           queryParameters: {'workspaceId': workspaceId},
+          options: options,
         ),
         _dio.get<dynamic>('users/me'),
       ]);
@@ -566,6 +620,7 @@ class ChatRepositoryImpl
         if (threads.isNotEmpty) {
           final unreadResponse = await _dio.post<dynamic>(
             'messages/unread-per-thread',
+            options: options,
             data: {
               'workspaceId': workspaceId,
               'threads': [
@@ -591,7 +646,10 @@ class ChatRepositoryImpl
       }
       final result = <ChatConversationModel>[
         ...channels.whereType<Map>().map((item) {
-          final json = Map<String, dynamic>.from(item);
+          final json = {
+            'workspaceId': workspaceId,
+            ...Map<String, dynamic>.from(item),
+          };
           final parsed = ChatConversationModel.fromChannelJson(json);
           final channel = parsed.copyWith(
             imageUrl: _rememberImage(
@@ -629,7 +687,7 @@ class ChatRepositoryImpl
       ];
       return result.where((item) => item.id.isNotEmpty).toList(growable: false);
     } on DioException catch (error) {
-      throw ChatException(_errorMessage(error, 'Не удалось загрузить чаты.'));
+      throw _chatError(error, 'Не удалось загрузить чаты.');
     }
   }
 
@@ -649,6 +707,7 @@ class ChatRepositoryImpl
       while (true) {
         final response = await _dio.get<dynamic>(
           'messages',
+          options: Options(headers: _scopeHeaders),
           queryParameters: {
             'threadId': threadId,
             'workspaceId': workspaceId,
@@ -695,9 +754,7 @@ class ChatRepositoryImpl
       };
       return merged.values.toList()..sort(_compareMessages);
     } on DioException catch (error) {
-      throw ChatException(
-        _errorMessage(error, 'Не удалось обновить сообщения.'),
-      );
+      throw _chatError(error, 'Не удалось обновить сообщения.');
     }
   }
 
@@ -712,6 +769,7 @@ class ChatRepositoryImpl
     try {
       final response = await _dio.get<dynamic>(
         'messages',
+        options: Options(headers: _scopeHeaders),
         queryParameters: {'threadId': threadId, 'workspaceId': workspaceId},
       );
       return _items(response.data)
@@ -725,9 +783,7 @@ class ChatRepositoryImpl
           )
           .toList(growable: false);
     } on DioException catch (error) {
-      throw ChatException(
-        _errorMessage(error, 'Не удалось загрузить сообщения.'),
-      );
+      throw _chatError(error, 'Не удалось загрузить сообщения.');
     }
   }
 
@@ -751,7 +807,7 @@ class ChatRepositoryImpl
         _object(response.data, const ['data', 'channel']),
       );
     } on DioException catch (error) {
-      throw ChatException(_errorMessage(error, 'Не удалось создать канал.'));
+      throw _chatError(error, 'Не удалось создать канал.');
     }
   }
 
@@ -778,12 +834,15 @@ class ChatRepositoryImpl
         'messages',
         // Voice and media travel as base64 inside the JSON body, so they need
         // the default 15-second send timeout extended as well.
-        options: transcript == null && mention == null
-            ? null
-            : Options(
-                sendTimeout: const Duration(minutes: 2),
-                receiveTimeout: const Duration(minutes: 2),
-              ),
+        options: Options(
+          headers: _scopeHeaders,
+          sendTimeout: transcript == null && mention == null
+              ? null
+              : const Duration(minutes: 2),
+          receiveTimeout: transcript == null && mention == null
+              ? null
+              : const Duration(minutes: 2),
+        ),
         data: <String, dynamic>{
           'text': text,
           'kind': kind.name.toUpperCase(),
@@ -804,14 +863,12 @@ class ChatRepositoryImpl
           'transcript': transcript,
       });
     } on DioException catch (error) {
-      throw ChatException(
-        _errorMessage(error, 'Не удалось отправить сообщение.'),
-      );
+      throw _chatError(error, 'Не удалось отправить сообщение.');
     }
   }
 
   Future<String> _workspaceId() async {
-    final id = await _workspaceStorage.read();
+    final id = _scopedWorkspaceId ?? await _workspaceStorage.read();
     if (id == null || id.isEmpty) {
       throw const ChatException('Сначала выберите workspace.');
     }
@@ -909,6 +966,26 @@ class ChatRepositoryImpl
         (thread['unreadCount'] ?? thread['unread_count'] ?? 0).toString(),
       ) ??
       0;
+
+  ChatException _chatError(DioException error, String fallback) {
+    final response = error.response;
+    if (response?.statusCode == 403) {
+      return const ChatException('Недостаточно прав для этого действия.');
+    }
+    final data = response?.data;
+    final code = data is Map ? data['message'] : null;
+    if (response?.statusCode == 409) {
+      final message = switch (code) {
+        'CHANNEL_CALL_ACTIVE' =>
+          'Дождитесь окончания звонка и попробуйте снова.',
+        'CHANNEL_PARENT_ARCHIVED' => 'Сначала восстановите родительский канал.',
+        'CHANNEL_ARCHIVED' => 'Канал в архиве. Доступно только чтение.',
+        _ => null,
+      };
+      if (message != null) return ChatException(message, code: code as String);
+    }
+    return ChatException(_errorMessage(error, fallback));
+  }
 
   String _errorMessage(DioException error, String fallback) {
     final data = error.response?.data;

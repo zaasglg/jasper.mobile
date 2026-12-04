@@ -115,8 +115,10 @@ class ConversationScreen extends StatefulWidget {
     super.key,
     required this.conversation,
     this.initialMessageId,
+    this.focusComposer = false,
   });
   final String? initialMessageId;
+  final bool focusComposer;
   final ChatConversationModel conversation;
 
   @override
@@ -137,6 +139,7 @@ class _ConversationScreenState extends State<ConversationScreen>
   final _controller = TextEditingController();
   final _composerFocus = FocusNode();
   String? _focusedReplyId;
+  bool _initialReplySelected = false;
   final _messageScroll = ScrollController();
   bool _hasText = false;
   bool _searching = false;
@@ -153,6 +156,11 @@ class _ConversationScreenState extends State<ConversationScreen>
     _composerFocus.addListener(_onComposerFocus);
     _storageMessageId = widget.initialMessageId;
     _loadPeople();
+    if (widget.focusComposer) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _refreshCubit.canWrite) _composerFocus.requestFocus();
+      });
+    }
   }
 
   void _onComposerFocus() {
@@ -170,23 +178,30 @@ class _ConversationScreenState extends State<ConversationScreen>
             /* Messages remain readable if profile loading fails. */
           }
         })(),
-      if (sl.isRegistered<ChatRepository>())
-        (() async {
-          try {
-            final chats = await sl<ChatRepository>().getConversations();
-            if (mounted) {
-              setState(
-                () => _people = chats.where((chat) => !chat.isChannel).toList(),
-              );
-            }
-          } catch (_) {
-            /* Unresolved mentions still display their names. */
+      (() async {
+        try {
+          final chats = await _refreshCubit.repository.getConversations();
+          if (mounted) {
+            setState(
+              () => _people = chats.where((chat) => !chat.isChannel).toList(),
+            );
           }
-        })(),
+        } catch (_) {
+          /* Unresolved mentions still display their names. */
+        }
+      })(),
     ]);
   }
 
+  Future<String?> _conversationWorkspaceId() {
+    final repository = _refreshCubit.repository;
+    return repository is ChatInteractionRepository
+        ? (repository as ChatInteractionRepository).interactionWorkspaceId()
+        : sl<WorkspaceSelectionStorage>().read();
+  }
+
   Future<void> _startCall(bool video) async {
+    if (!_refreshCubit.canWrite) return;
     final calls = sl<CallCubit>();
     if (calls.state.busy) {
       await context.push('/call');
@@ -203,14 +218,14 @@ class _ConversationScreenState extends State<ConversationScreen>
       return;
     }
     try {
-      final workspaceId = await sl<WorkspaceSelectionStorage>().read();
+      final repository = _refreshCubit.repository;
+      final workspaceId = await _conversationWorkspaceId();
       if (workspaceId == null) {
         throw const ChatException('Выберите workspace.');
       }
-      final chat = widget.conversation;
+      final chat = _refreshCubit.conversation;
       List<String> invitees = [chat.id];
       if (chat.isChannel) {
-        final repository = sl<ChatRepository>();
         if (repository is! ChatActionsRepository) {
           throw const ChatException('Не удалось загрузить участников канала.');
         }
@@ -282,7 +297,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         if (result == null) return;
         invitees = result;
       }
-      if (!mounted) return;
+      if (!mounted || !_refreshCubit.canWrite) return;
       final connection = calls.start(
         workspaceId: workspaceId,
         invitees: invitees,
@@ -310,15 +325,15 @@ class _ConversationScreenState extends State<ConversationScreen>
   }
 
   Future<void> _openStorage() async {
-    final workspaceId = await sl<WorkspaceSelectionStorage>().read();
+    final workspaceId = await _conversationWorkspaceId();
     if (!mounted || workspaceId == null) return;
     final messageId = await context.push<String>(
       '/storage',
       extra: StorageScope(
         source: StorageSource.chat,
-        id: widget.conversation.threadId,
+        id: _refreshCubit.conversation.threadId,
         workspaceId: workspaceId,
-        title: widget.conversation.title,
+        title: _refreshCubit.conversation.title,
       ),
     );
     if (!mounted) return;
@@ -344,7 +359,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         _refreshCubit.repository is ChannelImageRepository) {
       await showChannelInfo(
         context,
-        widget.conversation,
+        _refreshCubit.conversation,
         _refreshCubit.repository as ChannelImageRepository,
       );
     }
@@ -361,7 +376,12 @@ class _ConversationScreenState extends State<ConversationScreen>
 
   @override
   Widget build(BuildContext context) {
-    final chat = widget.conversation;
+    context.select(
+      (ConversationCubit cubit) =>
+          (cubit.state.channel, cubit.state.resolvingChannel),
+    );
+    final chat = _refreshCubit.conversation;
+    final canWrite = _refreshCubit.canWrite;
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
       appBar: AppBar(
@@ -450,7 +470,7 @@ class _ConversationScreenState extends State<ConversationScreen>
                 ],
               ),
         actions: [
-          if (!_searching && sl.isRegistered<CallCubit>())
+          if (!_searching && canWrite && sl.isRegistered<CallCubit>())
             IconButton(
               tooltip: tr(context, 'Аудиозвонок'),
               onPressed: () => _startCall(false),
@@ -465,7 +485,7 @@ class _ConversationScreenState extends State<ConversationScreen>
               }),
               icon: const Icon(LucideIcons.x, size: AppIconSizes.standard),
             )
-          else if (sl.isRegistered<CallCubit>())
+          else if (canWrite && sl.isRegistered<CallCubit>())
             IconButton(
               key: const Key('conversation-video-call'),
               tooltip: tr(context, 'Видеозвонок'),
@@ -513,6 +533,20 @@ class _ConversationScreenState extends State<ConversationScreen>
                   current.error != null &&
                   (previous.isSending || current.messages.isNotEmpty)),
           listener: (context, state) {
+            if (!_refreshCubit.canWrite) _composerFocus.unfocus();
+            final initialMessageId = widget.initialMessageId;
+            if (_refreshCubit.canWrite &&
+                widget.focusComposer &&
+                initialMessageId != null &&
+                !_initialReplySelected) {
+              final original = state.messages
+                  .where((message) => message.id == initialMessageId)
+                  .firstOrNull;
+              if (original != null) {
+                _initialReplySelected = true;
+                if (state.replyTo == null) _refreshCubit.selectReply(original);
+              }
+            }
             if (_focusedReplyId != state.replyTo?.id) {
               _focusedReplyId = state.replyTo?.id;
               if (_focusedReplyId != null) _composerFocus.requestFocus();
@@ -573,7 +607,7 @@ class _ConversationScreenState extends State<ConversationScreen>
                   ),
                 ),
               ),
-              if (state.typingUsers.isNotEmpty)
+              if (canWrite && state.typingUsers.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -590,7 +624,7 @@ class _ConversationScreenState extends State<ConversationScreen>
                     ),
                   ),
                 ),
-              if (state.replyTo != null)
+              if (canWrite && state.replyTo != null)
                 ListTile(
                   dense: true,
                   leading: const Icon(
@@ -618,22 +652,29 @@ class _ConversationScreenState extends State<ConversationScreen>
                     onPressed: () => _refreshCubit.selectReply(null),
                   ),
                 ),
-              _Composer(
-                focusNode: _composerFocus,
-                controller: _controller,
-                hasText: _hasText,
-                isSending: state.isSending,
-                channelName: chat.isChannel ? chat.title : null,
-                onChanged: (value) {
-                  _refreshCubit.notifyTyping(value);
-                  setState(() => _hasText = value.trim().isNotEmpty);
-                },
-                onSend: _send,
-                onVoiceSend: _sendVoice,
-                onFiles: _pickFiles,
-                onGallery: () => _pickFiles(gallery: true),
-                onVideo: _recordVideo,
-              ),
+              if (chat.isReadOnly)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(LucideIcons.lock),
+                  title: Text(tr(context, 'Только чтение')),
+                )
+              else if (canWrite)
+                _Composer(
+                  focusNode: _composerFocus,
+                  controller: _controller,
+                  hasText: _hasText,
+                  isSending: state.isSending,
+                  channelName: chat.isChannel ? chat.title : null,
+                  onChanged: (value) {
+                    _refreshCubit.notifyTyping(value);
+                    setState(() => _hasText = value.trim().isNotEmpty);
+                  },
+                  onSend: _send,
+                  onVoiceSend: _sendVoice,
+                  onFiles: _pickFiles,
+                  onGallery: () => _pickFiles(gallery: true),
+                  onVideo: _recordVideo,
+                ),
             ],
           ),
         ),
@@ -1097,7 +1138,9 @@ class _MessageRow extends StatelessWidget {
         bottom: groupEnd ? 3 : 1,
       ),
       child: GestureDetector(
-        onLongPress: () => showMessageActions(context, message, isMine),
+        onLongPress: context.read<ConversationCubit>().canWrite
+            ? () => showMessageActions(context, message, isMine)
+            : null,
         child: Row(
           mainAxisAlignment: isMine
               ? MainAxisAlignment.end
@@ -1225,13 +1268,19 @@ class _MessageRow extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (isMine) _DeliveryIndicator(message: message),
+                    if (isMine && context.read<ConversationCubit>().canWrite)
+                      _DeliveryIndicator(message: message),
                     if (message.reactions.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(6, 0, 6, 0),
                         child: Transform.translate(
                           offset: const Offset(0, -7),
-                          child: MessageReactionBar(message: message),
+                          child: IgnorePointer(
+                            ignoring: !context
+                                .read<ConversationCubit>()
+                                .canWrite,
+                            child: MessageReactionBar(message: message),
+                          ),
                         ),
                       ),
                   ],
@@ -1813,7 +1862,9 @@ class _CallMessage extends StatelessWidget {
                   : (isMine ? 'Исходящий' : 'Входящий'));
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: !sl.isRegistered<CallCubit>()
+      onTap:
+          !context.read<ConversationCubit>().canWrite ||
+              !sl.isRegistered<CallCubit>()
           ? null
           : () async {
               final calls = sl<CallCubit>();

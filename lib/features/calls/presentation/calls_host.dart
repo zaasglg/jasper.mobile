@@ -1,3 +1,4 @@
+import '../../chat/data/chat_list_changes.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
@@ -51,7 +52,11 @@ class _CallsHostState extends State<CallsHost> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     authSession.addListener(_authChanged);
     widget.routeChanges.addListener(_routeChanged);
-    _events = CallEvents(sl<Dio>(), _check);
+    _events = CallEvents(
+      sl<Dio>(),
+      _check,
+      onChannelsChange: notifyChannelArchiveChanges,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_startEvents());
     });

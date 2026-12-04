@@ -1,3 +1,4 @@
+import '../../data/chat_list_changes.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../messenger_list_strings.dart';
 import '../../data/models/channel_info_model.dart';
@@ -28,12 +29,14 @@ class ConversationMenuButton extends StatefulWidget {
     required this.chats,
     required this.onChanged,
     this.onOpen,
+    this.parentArchived = false,
   });
   final ChatConversationModel conversation;
   final ChatRepository repository;
   final List<ChatConversationModel> chats;
   final Future<void> Function() onChanged;
   final VoidCallback? onOpen;
+  final bool parentArchived;
   @override
   State<ConversationMenuButton> createState() => _ConversationMenuButtonState();
 }
@@ -49,35 +52,61 @@ class _ConversationMenuButtonState extends State<ConversationMenuButton> {
     groups: widget.conversation.isChannel
         ? [
             [
+              if (widget.conversation.isArchived && widget.onOpen != null)
+                AppMenuAction(
+                  value: 'open',
+                  label: tr(context, 'Открыть переписку'),
+                  icon: LucideIcons.messageCircle,
+                ),
               if (widget.repository is ChannelImageRepository)
                 AppMenuAction(
                   value: 'info',
                   label: ChannelPhotoStrings.of(context).info,
                   icon: LucideIcons.info,
                 ),
-              AppMenuAction(
-                value: 'rename',
-                label: tr(context, 'Переименовать'),
-                icon: LucideIcons.pencil,
-              ),
-              AppMenuAction(
-                value: 'members',
-                label: tr(context, 'Участники'),
-                icon: LucideIcons.users,
-              ),
+              if (!widget.conversation.isArchived)
+                AppMenuAction(
+                  value: 'rename',
+                  label: tr(context, 'Переименовать'),
+                  icon: LucideIcons.pencil,
+                ),
+              if (!widget.conversation.isArchived)
+                AppMenuAction(
+                  value: 'members',
+                  label: tr(context, 'Участники'),
+                  icon: LucideIcons.users,
+                ),
             ],
             [
-              AppMenuAction(
-                value: 'leave',
-                label: tr(context, 'Покинуть канал'),
-                icon: LucideIcons.logOut,
-              ),
-              AppMenuAction(
-                value: 'delete',
-                label: tr(context, 'Удалить канал'),
-                icon: LucideIcons.trash2,
-                destructive: true,
-              ),
+              if (widget.conversation.canChangeArchive &&
+                  widget.repository is ChannelArchiveRepository &&
+                  !widget.parentArchived &&
+                  widget.conversation.archivedByParentId == null)
+                AppMenuAction(
+                  value: 'archive',
+                  label: tr(
+                    context,
+                    widget.conversation.isArchived
+                        ? 'Восстановить'
+                        : 'Архивировать',
+                  ),
+                  icon: widget.conversation.isArchived
+                      ? LucideIcons.archiveRestore
+                      : LucideIcons.archive,
+                ),
+              if (!widget.conversation.isArchived)
+                AppMenuAction(
+                  value: 'leave',
+                  label: tr(context, 'Покинуть канал'),
+                  icon: LucideIcons.logOut,
+                ),
+              if (!widget.conversation.isArchived)
+                AppMenuAction(
+                  value: 'delete',
+                  label: tr(context, 'Удалить канал'),
+                  icon: LucideIcons.trash2,
+                  destructive: true,
+                ),
             ],
           ]
         : [
@@ -126,6 +155,15 @@ class _ConversationMenuButtonState extends State<ConversationMenuButton> {
     final item = widget.conversation;
     final repository = widget.repository;
     try {
+      if (action == 'archive') {
+        await (repository as ChannelArchiveRepository).setChannelArchived(
+          item,
+          !item.isArchived,
+        );
+        notifyChannelArchiveChanges();
+        if (mounted) await widget.onChanged();
+        return;
+      }
       if (action == 'info') {
         await showChannelInfo(
           context,
@@ -272,6 +310,12 @@ class _ConversationMenuButtonState extends State<ConversationMenuButton> {
       }
       if (changed && mounted) await widget.onChanged();
     } catch (error) {
+      if (error is ChatException &&
+          (error.code == 'CHANNEL_ARCHIVED' ||
+              error.code == 'CHANNEL_PARENT_ARCHIVED')) {
+        notifyChannelArchiveChanges();
+        if (mounted) await widget.onChanged();
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           appSnackBar(
@@ -279,7 +323,7 @@ class _ConversationMenuButtonState extends State<ConversationMenuButton> {
             tone: AppSnackBarTone.error,
             content: Text(
               error is ChatException
-                  ? error.message
+                  ? tr(context, error.message)
                   : tr(
                       context,
                       'Не удалось выполнить действие. Попробуйте ещё раз.',

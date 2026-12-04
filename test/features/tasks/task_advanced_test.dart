@@ -1,3 +1,4 @@
+import 'package:jospar/core/theme/app_theme.dart';
 import 'package:jospar/features/projects/domain/entities/project_task_model.dart';
 import 'package:jospar/features/projects/data/models/project_task_dto.dart';
 import 'package:flutter/foundation.dart';
@@ -82,6 +83,29 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     },
   );
+
+  testWidgets('notification reply scrolls to and focuses task discussion', (
+    tester,
+  ) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    await tester.binding.setSurfaceSize(const Size(390, 590));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final cubit = TaskDetailsCubit(_repo(_Adapter()), _Profile());
+    addTearDown(cubit.close);
+    await tester.runAsync(() => cubit.load('task'));
+    await tester.pumpWidget(
+      TaskTestApp(
+        home: BlocProvider.value(
+          value: cubit,
+          child: const TaskDetailsScreen(taskId: 'task', focusDiscussion: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final input = find.byKey(const Key('discussion_input'));
+    expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+    expect(input.hitTestable(), findsOneWidget);
+  });
 
   testWidgets(
     'comment attachments and text survive failed send and clear after retry',
@@ -319,6 +343,22 @@ void main() {
     expect(createsTaskDependencyCycle(task, first, tasks), isTrue);
     expect(createsTaskDependencyCycle(task, second, tasks), isTrue);
     expect(createsTaskDependencyCycle(task, other, tasks), isFalse);
+  });
+  test('description editor uses the app palette in both color schemes', () {
+    final dark = buildTaskDescriptionEditorHtml(
+      '<p>Описание</p>',
+      palette: const AppPalette(true),
+    );
+    expect(dark, contains('color-scheme: dark;'));
+    expect(dark, contains('--canvas: #18191f;'));
+    expect(dark, contains('--ink: #f0f0f5;'));
+    expect(dark, contains('--surface: #22232b;'));
+    expect(dark, contains('background:var(--canvas)'));
+
+    final light = buildTaskDescriptionEditorHtml('<p>Описание</p>');
+    expect(light, contains('color-scheme: light;'));
+    expect(light, contains('--canvas: #ffffff;'));
+    expect(light, contains('--ink: #252531;'));
   });
   test(
     'rich HTML keeps formatting and tables, excludes executable markup and unsafe links',

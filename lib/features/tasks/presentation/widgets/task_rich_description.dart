@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 import 'package:webview_flutter/webview_flutter.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/html_text.dart';
 
 /// Shared allow-list for website-authored HTML. Never execute stored markup.
@@ -171,14 +172,17 @@ class _TaskRichDescriptionEditorState extends State<TaskRichDescriptionEditor> {
     text: htmlToPlainText(widget.initial),
   );
   bool _ready = false, _fallback = false, _saving = false;
+  bool _initialized = false;
   String? _error;
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    _load(AppColors.of(context));
   }
 
-  Future<void> _load() async {
+  Future<void> _load(AppPalette palette) async {
     if (kIsWeb ||
         ![
           TargetPlatform.iOS,
@@ -189,6 +193,7 @@ class _TaskRichDescriptionEditorState extends State<TaskRichDescriptionEditor> {
     }
     try {
       final web = WebViewController();
+      await web.setBackgroundColor(palette.canvas);
       await web.setJavaScriptMode(JavaScriptMode.unrestricted);
       await web.addJavaScriptChannel(
         'Description',
@@ -213,7 +218,9 @@ class _TaskRichDescriptionEditorState extends State<TaskRichDescriptionEditor> {
               : NavigationDecision.prevent,
         ),
       );
-      await web.loadHtmlString(buildTaskDescriptionEditorHtml(widget.initial));
+      await web.loadHtmlString(
+        buildTaskDescriptionEditorHtml(widget.initial, palette: palette),
+      );
       if (mounted) setState(() => _web = web);
     } catch (_) {
       if (mounted) setState(() => _fallback = true);
@@ -339,11 +346,39 @@ class _TaskRichDescriptionEditorState extends State<TaskRichDescriptionEditor> {
   );
 }
 
-String buildTaskDescriptionEditorHtml(String initial) {
+String buildTaskDescriptionEditorHtml(
+  String initial, {
+  AppPalette palette = const AppPalette(false),
+}) {
   // Keep user markup out of script and the host document until sanitized.
   final encoded = base64Encode(utf8.encode(sanitizeTaskDescription(initial)));
+  String cssColor(Color color) =>
+      '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
   return '''<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-body{margin:0;color:#23232a;font:15px -apple-system,system-ui,sans-serif;background:white}#tools{display:flex;flex-wrap:wrap;gap:4px;padding:8px 0;border-bottom:1px solid #eee;position:sticky;top:0;background:white;z-index:1}button,select{border:0;border-radius:7px;padding:8px;background:#f5f5f7;color:#53515d;font-size:14px}button:active{background:#eee9ff}#editor{outline:none;min-height:200px;padding:12px 4px;line-height:1.5;overflow-wrap:anywhere}p{margin:0 0 10px}blockquote{border-left:3px solid #ccc;padding-left:12px;margin:10px}pre{background:#f5f5f5;padding:10px}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:5px}a{color:#705ce7}
+:root {
+  color-scheme: ${palette.dark ? 'dark' : 'light'};
+  --canvas: ${cssColor(palette.canvas)};
+  --ink: ${cssColor(palette.ink)};
+  --muted: ${cssColor(palette.muted)};
+  --border: ${cssColor(palette.border)};
+  --surface: ${cssColor(palette.subtleSurface)};
+  --active: ${cssColor(palette.outgoingMessage)};
+  --accent: ${cssColor(palette.accent)};
+}
+body{margin:0;color:var(--ink);font:15px -apple-system,system-ui,sans-serif;background:var(--canvas)}
+#tools{display:flex;flex-wrap:wrap;gap:4px;padding:8px 0;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--canvas);z-index:1}
+button,select,input{border:0;border-radius:7px;padding:8px;background:var(--surface);color:var(--ink);font-size:14px}
+input{border:1px solid var(--border)}
+input::placeholder{color:var(--muted);opacity:1}
+button:active{background:var(--active)}
+#editor{outline:none;min-height:200px;padding:12px 4px;line-height:1.5;overflow-wrap:anywhere;caret-color:var(--accent)}
+p{margin:0 0 10px}
+blockquote{border-left:3px solid var(--border);padding-left:12px;margin:10px}
+pre{background:var(--surface);padding:10px}
+table{border-collapse:collapse}
+td,th{border:1px solid var(--border);padding:5px}
+a{color:var(--accent)}
+hr{border:0;border-top:1px solid var(--border)}
 </style></head><body><div id="tools">
 <button data-command="undo" aria-label="Отменить">↶</button><button data-command="redo" aria-label="Повторить">↷</button>
 <select aria-label="Стиль текста" onchange="format('formatBlock',this.value)"><option value="p">Текст</option><option value="h1">Заголовок 1</option><option value="h2">Заголовок 2</option><option value="h3">Заголовок 3</option><option value="blockquote">Цитата</option><option value="pre">Блок кода</option></select>

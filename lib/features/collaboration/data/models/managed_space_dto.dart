@@ -12,6 +12,7 @@ class ManagedSpaceDto extends Equatable {
     name: entity.name,
     raw: {
       'workspaceId': entity.workspaceId,
+      'parentId': ?entity.parentId,
       'code': entity.code,
       'description': entity.description,
       'color': entity.color,
@@ -23,6 +24,7 @@ class ManagedSpaceDto extends Equatable {
     id: id,
     name: name,
     workspaceId: raw['workspaceId']?.toString(),
+    parentId: (raw['parentId'] ?? raw['parent_id'])?.toString(),
     code: raw['code']?.toString(),
     description: raw['description']?.toString(),
     color: raw['color']?.toString(),

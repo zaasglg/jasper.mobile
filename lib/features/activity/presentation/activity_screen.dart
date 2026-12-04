@@ -1,8 +1,12 @@
+import '../../../core/auth/auth_session.dart';
+import '../../projects/domain/entities/project_model.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import 'mention_activity_tile.dart';
 import '../../../core/widgets/app_snack_bar.dart';
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -25,14 +29,65 @@ class ActivityCubit extends Cubit<ActivityState> {
   ActivityCubit(this.repository, this.kind) : super(const ActivityState());
   final ActivityRepository repository;
   final ActivityKind kind;
-  Future<void> load() async {
+  int _revision = 0;
+  final _sessionGeneration = authSession.generation;
+  final _opened = <(String?, String)>{};
+
+  Future<void> markRead(ActivityEntry entry) async {
+    if (kind != ActivityKind.notifications ||
+        entry.isRead ||
+        isClosed ||
+        authSession.generation != _sessionGeneration) {
+      return;
+    }
+    _opened.add((entry.workspaceId, entry.id));
+    emit(
+      ActivityState(
+        loading: state.loading,
+        error: state.error,
+        items: _applyOpened(state.items),
+      ),
+    );
+    try {
+      await repository.markRead(entry);
+    } catch (_) {
+      if (isClosed) return;
+      _opened.remove((entry.workspaceId, entry.id));
+      emit(
+        ActivityState(
+          loading: state.loading,
+          error: state.error,
+          items: [
+            for (final item in state.items)
+              if (item.workspaceId == entry.workspaceId && item.id == entry.id)
+                item.copyWith(isRead: false)
+              else
+                item,
+          ],
+        ),
+      );
+    }
+  }
+
+  List<ActivityEntry> _applyOpened(List<ActivityEntry> items) => [
+    for (final item in items)
+      if (_opened.contains((item.workspaceId, item.id)))
+        item.copyWith(isRead: true)
+      else
+        item,
+  ];
+
+  Future<void> load({bool silent = false}) async {
     if (isClosed) return;
-    emit(ActivityState(items: state.items));
+    final revision = ++_revision;
+    if (!silent) emit(ActivityState(items: state.items));
     try {
       final items = await repository.load(kind);
-      if (!isClosed) emit(ActivityState(items: items, loading: false));
+      if (!isClosed && revision == _revision) {
+        emit(ActivityState(items: _applyOpened(items), loading: false));
+      }
     } catch (_) {
-      if (!isClosed) {
+      if (!isClosed && revision == _revision) {
         emit(
           ActivityState(
             items: state.items,
@@ -64,6 +119,8 @@ class _ActivityBody extends StatefulWidget {
 
 class _ActivityBodyState extends State<_ActivityBody> {
   bool _leaving = false;
+  bool _unreadOnly = false;
+  bool _opening = false;
   ActivityKind get kind => widget.kind;
 
   void _back() {
@@ -81,113 +138,218 @@ class _ActivityBodyState extends State<_ActivityBody> {
   Widget build(
     BuildContext context,
   ) => BlocBuilder<ActivityCubit, ActivityState>(
-    builder: (context, state) => Scaffold(
-      backgroundColor: AppColors.of(context).canvas,
-      appBar: AppBar(
-        leading: BackButton(onPressed: _back),
-        centerTitle: kind == ActivityKind.mentions ? false : null,
-        titleTextStyle: kind == ActivityKind.mentions
-            ? Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-              )
-            : null,
-        title: Text(switch (kind) {
-          ActivityKind.notifications => tr(context, 'Уведомления'),
-          ActivityKind.mentions => tr(context, 'Упоминания и реакции'),
-          ActivityKind.discussions => tr(context, 'Обсуждения'),
-          ActivityKind.saved => tr(context, 'Сохранённое'),
-        }),
-      ),
-      body: RefreshIndicator(
-        onRefresh: context.read<ActivityCubit>().load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: kind == ActivityKind.notifications
-              ? const EdgeInsets.only(bottom: 24)
-              : const EdgeInsets.all(16),
-          children: [
-            if (state.loading) const LinearProgressIndicator(minHeight: 2),
-            if (state.error != null)
-              TextButton(
-                onPressed: context.read<ActivityCubit>().load,
-                child: Text(tr(context, state.error!)),
-              ),
-            if (!state.loading && state.error == null && state.items.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 64, 24, 24),
-                child: Column(
-                  children: [
-                    Icon(
-                      LucideIcons.bell,
-                      size: 32,
+    builder: (context, state) {
+      final visible = _unreadOnly
+          ? state.items.where((item) => !item.isRead).toList()
+          : state.items;
+      return Scaffold(
+        backgroundColor: AppColors.of(context).canvas,
+        appBar: AppBar(
+          leading: BackButton(onPressed: _back),
+          centerTitle: kind == ActivityKind.mentions ? false : null,
+          titleTextStyle: kind == ActivityKind.mentions
+              ? Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                )
+              : null,
+          bottom: kind == ActivityKind.notifications
+              ? PreferredSize(
+                  preferredSize: const Size.fromHeight(54),
+                  child: _notificationTabs(context),
+                )
+              : null,
+          title: Text(switch (kind) {
+            ActivityKind.notifications => tr(context, 'Уведомления'),
+            ActivityKind.mentions => tr(context, 'Упоминания и реакции'),
+            ActivityKind.discussions => tr(context, 'Обсуждения'),
+            ActivityKind.saved => tr(context, 'Сохранённое'),
+          }),
+        ),
+        body: RefreshIndicator(
+          onRefresh: context.read<ActivityCubit>().load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: kind == ActivityKind.notifications
+                ? const EdgeInsets.only(bottom: 24)
+                : const EdgeInsets.all(16),
+            children: [
+              if (state.loading) const LinearProgressIndicator(minHeight: 2),
+              if (state.error != null)
+                TextButton(
+                  onPressed: context.read<ActivityCubit>().load,
+                  child: Text(tr(context, state.error!)),
+                ),
+              if (!state.loading && state.error == null && visible.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 64, 24, 24),
+                  child: Column(
+                    children: [
+                      Icon(
+                        LucideIcons.bell,
+                        size: 32,
+                        color: AppColors.of(context).muted,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        kind == ActivityKind.notifications
+                            ? tr(
+                                context,
+                                _unreadOnly
+                                    ? 'Нет непрочитанных уведомлений'
+                                    : 'Новых уведомлений пока нет',
+                              )
+                            : tr(context, 'Пока ничего нет'),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              if (kind == ActivityKind.notifications && visible.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+                  child: Text(
+                    tr(context, 'Последние события'),
+                    style: TextStyle(
+                      fontSize: 12,
                       color: AppColors.of(context).muted,
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      kind == ActivityKind.notifications
-                          ? tr(context, 'Новых уведомлений пока нет')
-                          : tr(context, 'Пока ничего нет'),
-                      textAlign: TextAlign.center,
+                  ),
+                ),
+              for (final entry in visible)
+                if (kind == ActivityKind.notifications)
+                  _NotificationTile(
+                    entry: entry,
+                    onTap: () => _open(context, entry),
+                    onReply: entry.taskId != null || entry.threadId != null
+                        ? () => _open(context, entry, reply: true)
+                        : null,
+                    onWorkspace:
+                        entry.workspaceName != null && entry.workspaceId != null
+                        ? () => context.push(
+                            '/manage/workspaces/${Uri.encodeComponent(entry.workspaceId!)}',
+                          )
+                        : null,
+                    onProject:
+                        entry.projectName != null && entry.projectId != null
+                        ? () => context.push(
+                            '/projects/${Uri.encodeComponent(entry.projectId!)}',
+                            extra: ProjectModel(
+                              id: entry.projectId!,
+                              name: entry.projectName!,
+                              workspaceId: entry.workspaceId ?? '',
+                              code: '',
+                              start: null,
+                              end: null,
+                            ),
+                          )
+                        : null,
+                  )
+                else if (kind == ActivityKind.mentions)
+                  MentionActivityTile(
+                    entry: entry,
+                    onTap: () => _open(context, entry),
+                  )
+                else
+                  ListTile(
+                    leading: Icon(
+                      kind == ActivityKind.saved
+                          ? LucideIcons.bookmark
+                          : LucideIcons.messageSquare,
+                      size: AppIconSizes.standard,
                     ),
-                  ],
-                ),
-              ),
-            if (kind == ActivityKind.notifications && state.items.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
-                child: Text(
-                  tr(context, 'Последние события'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.of(context).muted,
+                    title: Text(
+                      entry.title.isEmpty
+                          ? (entry.taskId == null ? 'Сообщение' : 'Задача')
+                          : entry.title,
+                    ),
+                    subtitle: Text(
+                      entry.text.isEmpty ? tr(context, 'Вложение') : entry.text,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => _open(context, entry),
                   ),
-                ),
-              ),
-            for (final entry in state.items)
-              if (kind == ActivityKind.notifications)
-                _NotificationTile(
-                  entry: entry,
-                  onTap: () => _open(context, entry),
-                )
-              else if (kind == ActivityKind.mentions)
-                MentionActivityTile(
-                  entry: entry,
-                  onTap: () => _open(context, entry),
-                )
-              else
-                ListTile(
-                  leading: Icon(
-                    kind == ActivityKind.saved
-                        ? LucideIcons.bookmark
-                        : LucideIcons.messageSquare,
-                    size: AppIconSizes.standard,
-                  ),
-                  title: Text(
-                    entry.title.isEmpty
-                        ? (entry.taskId == null ? 'Сообщение' : 'Задача')
-                        : entry.title,
-                  ),
-                  subtitle: Text(
-                    entry.text.isEmpty ? tr(context, 'Вложение') : entry.text,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => _open(context, entry),
-                ),
-          ],
+            ],
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
-  Future<void> _open(BuildContext context, ActivityEntry entry) async {
+  Widget _notificationTabs(BuildContext context) {
+    final labels = [tr(context, 'Все'), tr(context, 'Непрочитанные')];
+    final native =
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        !MediaQuery.highContrastOf(context) &&
+        MediaQuery.textScalerOf(context).scale(13) <= 16;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: native
+            ? LiquidGlassSegmentedControl(
+                expand: true,
+                segments: [
+                  for (final label in labels) LiquidGlassSegment(label: label),
+                ],
+                selectedIndex: _unreadOnly ? 1 : 0,
+                onChanged: (index) => setState(() => _unreadOnly = index == 1),
+              )
+            : SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(value: false, label: Text(labels[0])),
+                  ButtonSegment(value: true, label: Text(labels[1])),
+                ],
+                selected: {_unreadOnly},
+                onSelectionChanged: (value) =>
+                    setState(() => _unreadOnly = value.single),
+              ),
+      ),
+    );
+  }
+
+  Future<void> _open(
+    BuildContext context,
+    ActivityEntry entry, {
+    bool reply = false,
+  }) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await _openEntry(context, entry, reply: reply);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _openEntry(
+    BuildContext context,
+    ActivityEntry entry, {
+    required bool reply,
+  }) async {
+    final cubit = context.read<ActivityCubit>();
+    if (kind == ActivityKind.notifications) await cubit.markRead(entry);
+    if (!context.mounted) return;
     if (entry.taskId != null) {
-      await context.push('/tasks/${entry.taskId}');
+      await context.push(
+        Uri(
+          pathSegments: ['', 'tasks', entry.taskId!],
+          queryParameters: reply ? {'reply': '1'} : null,
+        ).toString(),
+      );
+      if (kind == ActivityKind.notifications) await cubit.load(silent: true);
       return;
     }
     if (entry.threadId == null) return;
     try {
-      final chats = await sl<ChatRepository>().getConversations();
+      final repository = sl<ChatRepository>();
+      final workspaceId = entry.workspaceId;
+      final chats = repository is WorkspaceChatLookup && workspaceId != null
+          ? await (repository as WorkspaceChatLookup).getWorkspaceConversations(
+              workspaceId,
+            )
+          : await repository.getConversations();
       final matches = chats.where(
         (chat) => chat.threadId == entry.threadId || chat.id == entry.threadId,
       );
@@ -204,9 +366,17 @@ class _ActivityBodyState extends State<_ActivityBody> {
       }
       final chat = matches.first;
       await context.push(
-        '/messenger/${Uri.encodeComponent(chat.id)}',
+        Uri(
+          pathSegments: ['', 'messenger', chat.id],
+          queryParameters: {
+            'workspaceId': ?workspaceId,
+            'messageId': ?entry.messageId,
+            if (reply) 'reply': '1',
+          },
+        ).toString(),
         extra: chat,
       );
+      if (kind == ActivityKind.notifications) await cubit.load(silent: true);
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -222,9 +392,16 @@ class _ActivityBodyState extends State<_ActivityBody> {
 }
 
 class _NotificationTile extends StatelessWidget {
-  const _NotificationTile({required this.entry, required this.onTap});
+  const _NotificationTile({
+    required this.entry,
+    required this.onTap,
+    required this.onReply,
+    required this.onProject,
+    required this.onWorkspace,
+  });
   final ActivityEntry entry;
   final VoidCallback onTap;
+  final VoidCallback? onReply, onProject, onWorkspace;
 
   @override
   Widget build(BuildContext context) {
@@ -255,10 +432,11 @@ class _NotificationTile extends StatelessWidget {
         ? '${two(date.hour)}:${two(date.minute)}'
         : '${two(date.day)}.${two(date.month)}.${date.year}';
     final canOpen = entry.taskId != null || entry.threadId != null;
+    final colors = AppColors.of(context);
     return Material(
-      color: AppColors.of(context).canvas,
+      color: entry.isRead ? colors.canvas : colors.quietSurface,
       child: InkWell(
-        onTap: canOpen ? onTap : null,
+        onTap: canOpen || !entry.isRead ? onTap : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Container(
@@ -305,10 +483,25 @@ class _NotificationTile extends StatelessWidget {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            label,
+                            tr(context, label),
                             style: TextStyle(
                               fontSize: 11,
                               color: AppColors.of(context).muted,
+                            ),
+                          ),
+                          Text(
+                            tr(
+                              context,
+                              entry.isRead ? 'Прочитано' : 'Непрочитано',
+                            ),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: entry.isRead
+                                  ? FontWeight.normal
+                                  : FontWeight.w600,
+                              color: entry.isRead
+                                  ? colors.muted
+                                  : colors.accent,
                             ),
                           ),
                           if (time != null)
@@ -345,6 +538,32 @@ class _NotificationTile extends StatelessWidget {
                           color: AppColors.of(context).muted,
                         ),
                       ),
+                      if (onWorkspace != null || onProject != null)
+                        Wrap(
+                          spacing: 12,
+                          children: [
+                            if (onWorkspace != null)
+                              _NotificationLink(
+                                label: entry.workspaceName!,
+                                onTap: onWorkspace!,
+                              ),
+                            if (onProject != null)
+                              _NotificationLink(
+                                label: entry.projectName!,
+                                onTap: onProject!,
+                              ),
+                          ],
+                        ),
+                      if (onReply != null)
+                        TextButton.icon(
+                          onPressed: onReply,
+                          icon: const Icon(LucideIcons.reply, size: 16),
+                          label: Text(tr(context, 'Ответить')),
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            foregroundColor: colors.accent,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -366,4 +585,24 @@ class _NotificationTile extends StatelessWidget {
       ),
     );
   }
+}
+
+class _NotificationLink extends StatelessWidget {
+  const _NotificationLink({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onTap,
+    style: TextButton.styleFrom(
+      padding: EdgeInsets.zero,
+      foregroundColor: AppColors.of(context).accent,
+    ),
+    child: Text(
+      label,
+      style: const TextStyle(decoration: TextDecoration.underline),
+    ),
+  );
 }

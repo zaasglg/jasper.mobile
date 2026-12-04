@@ -10,6 +10,14 @@ No verified lessons recorded yet.
 
 ## Feature and architecture
 
+### Keep project storage actions independent of file recognition
+
+- Date: 2026-12-04
+- Scope: feature
+- Evidence: `storage_screen_test.dart` exercises multi-file favorites, forwarding, downloads, and a single task draft with both attachments.
+- Lesson: Project storage creates a regular task with selected files attached. File recognition is a separate action for supported formats. Use the source project's workspace for messenger sends and seed the task form with the source project and all selected files.
+- Apply when: changing project storage actions or task creation from attachments.
+
 ### Match the people endpoint to the screen
 
 - Date: 2026-12-04
@@ -25,6 +33,14 @@ No verified lessons recorded yet.
 - Evidence: user correction; `projects_cubit_test.dart` covers a single-workspace scope with both foreign roots and foreign nested projects.
 - Lesson: Workspace selection must filter every project node, not only top-level API items. Rebuild nested children against the active scope so projects from deselected workspaces cannot remain visible under a retained root.
 - Apply when: changing multi-workspace project loading, project-tree normalization, or workspace selection.
+
+### Keep notification reads scoped to the account and source
+
+- Date: 2026-12-04
+- Scope: feature
+- Evidence: dashboard feed API and `activity_repository_test.dart` cover per-workspace requests, read statuses, and account isolation.
+- Lesson: Messenger DMs provide server unread counts. Dashboard mentions and reactions use account/workspace-scoped local read IDs. Task mentions use `mention:{taskId}:{commentId}`; mark the comment IDs returned by a successful task load so later comments remain unread. Use the notification workspace for conversation lookup and writes.
+- Apply when: changing notification feeds, task read synchronization, or notification replies across workspaces.
 
 ### Normalize call events before formatting activity text
 
@@ -163,6 +179,14 @@ No verified lessons recorded yet.
 - Evidence: web `lib/planner-day-scale.ts`, `PlannerDayBackground.tsx`, `PlannerTaskSymbol.styles.ts`; mobile `planner_day_scale_test.dart` and `planner_day_agenda_test.dart`.
 - Lesson: The web day view maps time with a piecewise scale: expand occupied intervals for readable task heights, compress free intervals, and distribute remaining viewport space across gaps. Labels are 6:00, 9:00, 12:00, 15:00, 18:00; task symbol capsules sit on the vertical rail with plain titles alongside. Preserve the adaptive scale when adding time labels to the mobile day view.
 - Apply when: changing daily planner layout, hour markers, task positioning, or day-view parity with web.
+
+### Pass the app palette into the task description editor
+
+- Date: 2026-12-04
+- Scope: UI
+- Evidence: dark-mode screenshot and the palette regression in `task_advanced_test.dart`.
+- Lesson: The description WebView does not inherit Flutter theme colors. Apply the active app palette to both the platform view background and the generated HTML, including the browser color scheme for native form controls.
+- Apply when: changing the rich task description editor or its theme integration.
 
 ### Preserve the active input theme inside editing sheets
 

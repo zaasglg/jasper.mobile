@@ -12,6 +12,8 @@ import '../../domain/repositories/chat_repository.dart';
 
 class ConversationState extends Equatable {
   const ConversationState({
+    this.channel,
+    this.resolvingChannel = false,
     this.messages = const [],
     this.isLoading = false,
     this.isSending = false,
@@ -19,6 +21,8 @@ class ConversationState extends Equatable {
     this.replyTo,
     this.typingUsers = const [],
   });
+  final ChatConversationModel? channel;
+  final bool resolvingChannel;
   final List<ChatMessageModel> messages;
   final bool isLoading;
   final bool isSending;
@@ -28,6 +32,8 @@ class ConversationState extends Equatable {
 
   @override
   List<Object?> get props => [
+    channel,
+    resolvingChannel,
     messages,
     isLoading,
     isSending,
@@ -37,6 +43,8 @@ class ConversationState extends Equatable {
   ];
 
   ConversationState copyWith({
+    ChatConversationModel? channel,
+    bool? resolvingChannel,
     List<ChatMessageModel>? messages,
     bool? isLoading,
     bool? isSending,
@@ -46,6 +54,8 @@ class ConversationState extends Equatable {
     bool clearReply = false,
     List<ChatTypingUser>? typingUsers,
   }) => ConversationState(
+    channel: channel ?? this.channel,
+    resolvingChannel: resolvingChannel ?? this.resolvingChannel,
     messages: messages ?? this.messages,
     isLoading: isLoading ?? this.isLoading,
     isSending: isSending ?? this.isSending,
@@ -56,8 +66,17 @@ class ConversationState extends Equatable {
 }
 
 class ConversationCubit extends Cubit<ConversationState> {
-  ConversationCubit(this._repository, this.conversation)
-    : super(const ConversationState()) {
+  ConversationCubit(
+    this._repository,
+    this._initialConversation, {
+    bool resolveChannel = false,
+  }) : super(
+         ConversationState(
+           resolvingChannel:
+               resolveChannel && _repository is ChannelArchiveRepository,
+         ),
+       ) {
+    channelArchiveChanges.addListener(_onChannelsChanged);
     callMessageChanges.addListener(_onCallChange);
     if (_repository is ChatInteractionRepository) {
       _typing = ThreadTypingController(
@@ -73,10 +92,13 @@ class ConversationCubit extends Cubit<ConversationState> {
     }
   }
 
-  void notifyTyping(String text) => _typing?.textChanged(text);
+  void notifyTyping(String text) {
+    if (canWrite) _typing?.textChanged(text);
+  }
+
   void stopTyping() => _typing?.stop();
   void selectReply(ChatMessageModel? message) {
-    if (!_invalidated && !isClosed) {
+    if (canWrite) {
       emit(state.copyWith(replyTo: message, clearReply: message == null));
     }
   }
@@ -91,13 +113,93 @@ class ConversationCubit extends Cubit<ConversationState> {
     _typing?.dispose();
     _timer?.cancel();
     _revision++;
+    channelArchiveChanges.removeListener(_onChannelsChanged);
     callMessageChanges.removeListener(_onCallChange);
     return super.close();
   }
 
   ChatRepository get repository => _repository;
   final ChatRepository _repository;
-  final ChatConversationModel conversation;
+  final ChatConversationModel _initialConversation;
+  ChatConversationModel get conversation =>
+      state.channel ?? _initialConversation;
+  bool get canWrite =>
+      !_invalidated &&
+      !isClosed &&
+      !state.resolvingChannel &&
+      !conversation.isReadOnly;
+  int _channelGeneration = 0;
+
+  void _onChannelsChanged() {
+    if (!_invalidated && !isClosed && !state.resolvingChannel) {
+      unawaited(_refreshChannel());
+    }
+  }
+
+  Future<void> _refreshChannel() async {
+    final repo = _repository;
+    if (repo is! ChannelArchiveRepository ||
+        (!conversation.isChannel && !state.resolvingChannel)) {
+      return;
+    }
+    final generation = ++_channelGeneration;
+    try {
+      final channels = repo as ChannelArchiveRepository;
+      final lists = await Future.wait([
+        channels.getChannels(archived: true),
+        channels.getChannels(archived: false),
+      ]);
+      if (isClosed || _invalidated || generation != _channelGeneration) return;
+      final id = _initialConversation.id;
+      final channel = lists
+          .expand((items) => items)
+          .where((item) => item.id == id || item.threadId == id)
+          .firstOrNull;
+      emit(
+        state.copyWith(
+          channel: channel?.copyWith(
+            threadId: _initialConversation.isChannel
+                ? _initialConversation.threadId
+                : channel.threadId,
+          ),
+          resolvingChannel: false,
+          clearError: state.resolvingChannel,
+          clearReply: channel?.isReadOnly == true,
+        ),
+      );
+      _typing?.setActive(_active && canWrite);
+    } on ChatException {
+      if (isClosed || _invalidated || generation != _channelGeneration) return;
+      if (state.resolvingChannel) {
+        emit(
+          state.copyWith(
+            error: 'Не удалось загрузить каналы.',
+            isLoading: false,
+          ),
+        );
+      }
+    }
+  }
+
+  void _handleArchiveConflict(Object error, int revision) {
+    if (error is! ChatException ||
+        error.code != 'CHANNEL_ARCHIVED' ||
+        isClosed ||
+        _invalidated ||
+        revision != _revision) {
+      return;
+    }
+    _channelGeneration++;
+    emit(
+      state.copyWith(
+        channel: conversation.copyWith(canWrite: false),
+        clearReply: true,
+        error: error.message,
+      ),
+    );
+    _typing?.setActive(false);
+    notifyChannelArchiveChanges();
+  }
 
   Timer? _timer;
   bool _active = false, _loading = false, _pending = false;
@@ -109,14 +211,15 @@ class ConversationCubit extends Cubit<ConversationState> {
     _allowRead = active;
     if (_active == active) return;
     _active = active && !_invalidated;
-    _typing?.setActive(_active);
+    _typing?.setActive(_active && canWrite);
     _timer?.cancel();
     if (_active) {
+      if (!state.resolvingChannel) _onChannelsChanged();
       unawaited(load(silent: true));
-      _timer = Timer.periodic(
-        const Duration(seconds: 10),
-        (_) => unawaited(load(silent: true)),
-      );
+      _timer = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (!state.resolvingChannel) _onChannelsChanged();
+        unawaited(load(silent: true));
+      });
     }
   }
 
@@ -137,7 +240,7 @@ class ConversationCubit extends Cubit<ConversationState> {
 
   Future<bool> interact(String id, {String? emoji}) async {
     final repository = _repository;
-    if (_invalidated ||
+    if (!canWrite ||
         isClosed ||
         state.isSending ||
         repository is! ChatInteractionRepository) {
@@ -169,6 +272,7 @@ class ConversationCubit extends Cubit<ConversationState> {
       _changed();
       return true;
     } catch (error) {
+      _handleArchiveConflict(error, revision);
       if (!isClosed && revision == _revision) {
         emit(
           state.copyWith(
@@ -190,7 +294,7 @@ class ConversationCubit extends Cubit<ConversationState> {
     ChatConversationModel target,
   ) async {
     final repository = _repository;
-    if (_invalidated ||
+    if (!canWrite ||
         isClosed ||
         !message.canForward ||
         state.isSending ||
@@ -215,6 +319,9 @@ class ConversationCubit extends Cubit<ConversationState> {
       _changed();
       return true;
     } catch (error) {
+      if (error is ChatException && error.code == 'CHANNEL_ARCHIVED') {
+        notifyChannelArchiveChanges();
+      }
       if (!isClosed && revision == _revision) {
         emit(
           state.copyWith(
@@ -245,9 +352,7 @@ class ConversationCubit extends Cubit<ConversationState> {
       return false;
     }
     final repository = _repository;
-    if (_invalidated ||
-        repository is! ChatActionsRepository ||
-        state.isSending) {
+    if (!canWrite || repository is! ChatActionsRepository || state.isSending) {
       return false;
     }
     _mutating();
@@ -280,6 +385,7 @@ class ConversationCubit extends Cubit<ConversationState> {
       _changed();
       return true;
     } catch (e) {
+      _handleArchiveConflict(e, revision);
       if (!isClosed && revision == _revision) {
         emit(
           state.copyWith(
@@ -304,6 +410,15 @@ class ConversationCubit extends Cubit<ConversationState> {
     final revision = _revision;
     if (!silent) emit(state.copyWith(isLoading: true, clearError: true));
     try {
+      if (state.resolvingChannel) {
+        await _refreshChannel();
+        if (isClosed ||
+            _invalidated ||
+            revision != _revision ||
+            state.resolvingChannel) {
+          return;
+        }
+      }
       final repository = _repository;
       if (repository is ChatOutboxRepository) {
         final pending = await (repository as ChatOutboxRepository)
@@ -366,6 +481,7 @@ class ConversationCubit extends Cubit<ConversationState> {
         }
       }
     } catch (error) {
+      _handleArchiveConflict(error, revision);
       if (!isClosed && revision == _revision && !silent) {
         emit(
           state.copyWith(
@@ -386,7 +502,7 @@ class ConversationCubit extends Cubit<ConversationState> {
   }
 
   Future<bool> sendVoice(String dataUrl, int duration) async {
-    if (_invalidated || state.isSending || !dataUrl.startsWith('data:audio/')) {
+    if (!canWrite || state.isSending || !dataUrl.startsWith('data:audio/')) {
       return false;
     }
     _mutating();
@@ -410,6 +526,7 @@ class ConversationCubit extends Cubit<ConversationState> {
       _changed();
       return true;
     } catch (error) {
+      _handleArchiveConflict(error, revision);
       if (!isClosed && revision == _revision) {
         emit(
           state.copyWith(
@@ -429,7 +546,7 @@ class ConversationCubit extends Cubit<ConversationState> {
     required String dataUrl,
     int? duration,
   }) async {
-    if (_invalidated || state.isSending || !dataUrl.startsWith('data:')) {
+    if (!canWrite || state.isSending || !dataUrl.startsWith('data:')) {
       return false;
     }
     _mutating();
@@ -453,6 +570,7 @@ class ConversationCubit extends Cubit<ConversationState> {
       _changed();
       return true;
     } catch (error) {
+      _handleArchiveConflict(error, revision);
       if (!isClosed && revision == _revision) {
         emit(
           state.copyWith(
@@ -468,7 +586,7 @@ class ConversationCubit extends Cubit<ConversationState> {
   }
 
   Future<bool> send(String text) async {
-    if (_invalidated || text.trim().isEmpty || state.isSending) return false;
+    if (!canWrite || text.trim().isEmpty || state.isSending) return false;
     _mutating();
     stopTyping();
     final reply = state.replyTo;
@@ -517,6 +635,7 @@ class ConversationCubit extends Cubit<ConversationState> {
       _changed();
       return true;
     } catch (error) {
+      _handleArchiveConflict(error, revision);
       if (!isClosed && revision == _revision) {
         emit(
           state.copyWith(
@@ -533,7 +652,7 @@ class ConversationCubit extends Cubit<ConversationState> {
 
   Future<void> retryMessage(ChatMessageModel message) async {
     final repository = _repository;
-    if (_invalidated || isClosed || repository is! ChatOutboxRepository) return;
+    if (!canWrite || isClosed || repository is! ChatOutboxRepository) return;
     if (state.messages.any(
           (e) => e.id == message.id && e.deliveryStatus == 'sending',
         ) &&
@@ -553,6 +672,7 @@ class ConversationCubit extends Cubit<ConversationState> {
       }
     }
 
+    final revision = _revision;
     replace(message.copyWith(deliveryStatus: 'sending'));
     try {
       final sent = await (repository as ChatOutboxRepository).sendPending(
@@ -560,7 +680,8 @@ class ConversationCubit extends Cubit<ConversationState> {
       );
       replace(sent);
       _changed();
-    } catch (_) {
+    } catch (error) {
+      _handleArchiveConflict(error, revision);
       replace(message.copyWith(deliveryStatus: 'failed'));
     } finally {
       _activeSends.remove(message.id);

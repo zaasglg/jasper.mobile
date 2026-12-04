@@ -43,6 +43,17 @@ abstract interface class ChatActionsRepository {
   Future<void> setChannelMembers(String channelId, List<String> userIds);
 }
 
+abstract interface class ChannelArchiveRepository {
+  Future<List<ChatConversationModel>> getChannels({required bool archived});
+  Future<void> setChannelArchived(ChatConversationModel channel, bool archived);
+}
+
+abstract interface class WorkspaceChatLookup {
+  Future<List<ChatConversationModel>> getWorkspaceConversations(
+    String workspaceId,
+  );
+}
+
 abstract interface class ChatRepository {
   Future<List<ChatConversationModel>> getConversations();
   Future<ChatConversationModel> createChannel({
@@ -67,8 +78,12 @@ abstract interface class ChatOutboxRepository {
 }
 
 class ChatException implements Exception {
-  const ChatException(this.message);
+  const ChatException(this.message, {this.code});
+  final String? code;
   final String message;
   @override
   String toString() => message;
 }
+
+typedef OpenWorkspaceChat =
+    (ChatRepository, Future<void> Function()) Function(String workspaceId);

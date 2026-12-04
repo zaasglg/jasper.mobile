@@ -5,6 +5,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/core/storage/workspace_selection_storage.dart';
 import 'package:jospar/features/activity/data/activity_repository.dart';
+import 'package:jospar/features/dashboard/data/mentions_read_storage.dart';
+import 'package:jospar/features/profile/data/repositories/profile_repository_impl.dart';
+import 'package:jospar/features/workspaces/data/repositories/workspace_repository_impl.dart';
 
 void main() {
   test('call events show a heading rather than their transport JSON', () {
@@ -74,7 +77,7 @@ void main() {
         const WorkspaceSelectionStorage(FlutterSecureStorage()),
       );
       final entries = await repo.load(ActivityKind.mentions);
-      expect(entries.map((e) => e.id), ['reaction:r', 'mention:m']);
+      expect(entries.map((e) => e.id), ['reaction:r', 'mention:t:m']);
       expect(entries.first.threadId, 'dm:u:v');
       expect(entries.last.taskId, 't');
       expect(entries.last.text, 'Название & текст');
@@ -98,20 +101,87 @@ void main() {
       expect(adapter.requests.last.queryParameters['workspaceId'], 'w');
     },
   );
+  test(
+    'notifications keep workspace scope and synchronize task comment reads',
+    () async {
+      final adapter = _ActivityAdapter();
+      final dio = Dio()..httpClientAdapter = adapter;
+      addTearDown(dio.close);
+      final storage = MentionsReadStorage(const FlutterSecureStorage());
+      final repository = ActivityRepository(
+        dio,
+        const WorkspaceSelectionStorage(FlutterSecureStorage()),
+        workspaces: WorkspaceRepositoryImpl(dio),
+        profile: ProfileRepositoryImpl(dio),
+        readStorage: storage,
+      );
+
+      final initial = await repository.load(ActivityKind.notifications);
+      final mentions = initial
+          .where((item) => item.id == 'mention:t:m')
+          .toList();
+      expect(mentions.map((entry) => entry.workspaceName), ['First', 'Second']);
+      expect(mentions.every((entry) => entry.projectName == 'Project'), isTrue);
+      expect(mentions.every((entry) => !entry.isRead), isTrue);
+      expect(
+        adapter.requests
+            .where((request) => request.path == 'dashboard/mentions')
+            .map((request) => request.headers['X-Workspace-Id']),
+        ['w', 'w2'],
+      );
+
+      final reaction = initial.firstWhere((entry) => entry.id == 'reaction:r');
+      await Future.wait([
+        repository.markRead(reaction),
+        repository.markTaskCommentsRead('u', 't', ['m']),
+      ]);
+      final reloaded = await repository.load(ActivityKind.notifications);
+      expect(
+        reloaded
+            .where((entry) => entry.id == 'mention:t:m')
+            .every((entry) => entry.isRead),
+        isTrue,
+      );
+      expect(
+        reloaded
+            .where((entry) => entry.id == 'reaction:r' && entry.isRead)
+            .single
+            .workspaceId,
+        'w',
+      );
+      adapter.userId = 'another-user';
+      final other = await repository.load(ActivityKind.notifications);
+      expect(
+        other
+            .where((entry) => entry.id == 'mention:t:m')
+            .every((entry) => !entry.isRead),
+        isTrue,
+      );
+    },
+  );
+
   test('notification direct messages respect server unread counts', () async {
     final adapter = _ActivityAdapter();
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
     final repo = ActivityRepository(
-      Dio()..httpClientAdapter = adapter,
+      dio,
       const WorkspaceSelectionStorage(FlutterSecureStorage()),
+      profile: ProfileRepositoryImpl(dio),
     );
     final entries = await repo.load(ActivityKind.notifications);
-    expect(entries.where((e) => e.text == 'Непрочитанное').length, 1);
-    expect(entries.where((e) => e.text == 'Прочитанное'), isEmpty);
+    expect(entries.where((entry) => entry.text == 'Мой ответ'), isEmpty);
+    expect(
+      entries.singleWhere((e) => e.text == 'Непрочитанное').isRead,
+      isFalse,
+    );
+    expect(entries.singleWhere((e) => e.text == 'Прочитанное').isRead, isTrue);
   });
 }
 
 class _ActivityAdapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];
+  String userId = 'u';
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -120,10 +190,17 @@ class _ActivityAdapter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     final Object data = switch (options.path) {
+      'workspaces' => [
+        {'id': 'w', 'name': 'First'},
+        {'id': 'w2', 'name': 'Second'},
+      ],
+      'users/me' => {'id': userId, 'name': 'User'},
       'dashboard/mentions' => [
         {
-          'id': 'm',
+          'id': 't:m',
           'taskId': 't',
+          'projectId': 'p',
+          'projectName': 'Project',
           'text': '<p>Название &amp; текст</p>',
           'createdAt': '2026-10-29',
           'user': {'name': 'Автор'},
@@ -152,9 +229,14 @@ class _ActivityAdapter implements HttpClientAdapter {
       'messages/threads' => [
         {'threadId': 'dm:u:v', 'text': 'Непрочитанное'},
         {'threadId': 'dm:u:x', 'text': 'Прочитанное'},
+        {
+          'threadId': 'dm:u:y',
+          'text': 'Мой ответ',
+          'user': {'id': 'u'},
+        },
       ],
       'messages/unread-per-thread' => {
-        'counts': {'dm:u:v': 2, 'dm:u:x': 0},
+        'counts': {'dm:u:v': 2, 'dm:u:x': 0, 'dm:u:y': 1},
       },
       _ => [],
     };

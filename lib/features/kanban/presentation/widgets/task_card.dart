@@ -12,7 +12,6 @@ import '../../../../core/theme/app_ui_tokens.dart';
 import '../../../../core/widgets/app_action_menu.dart';
 import 'package:flutter/services.dart';
 import 'task_share_sheet.dart';
-import 'project_task_inbox_sheet.dart';
 import '../../data/models/card_view_settings.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -34,7 +33,6 @@ enum TaskCardAction {
   labels('Метки', LucideIcons.tag),
   duplicate('Дублировать', LucideIcons.copy),
   move('Переместить', LucideIcons.arrowRight),
-  inbox('Добавить в Inbox', LucideIcons.inbox),
   schedule('В ежедневник', LucideIcons.calendarPlus),
   share('Поделиться', LucideIcons.share2),
   copyLink('Копировать ссылку', LucideIcons.link),
@@ -91,7 +89,6 @@ class TaskCard extends StatelessWidget {
             TaskCardAction.copyLink,
             TaskCardAction.translate,
             TaskCardAction.schedule,
-            TaskCardAction.inbox,
           ],
           [TaskCardAction.archive],
           [TaskCardAction.delete],
@@ -102,7 +99,6 @@ class TaskCard extends StatelessWidget {
                   {
                     TaskCardAction.edit,
                     TaskCardAction.schedule,
-                    TaskCardAction.inbox,
                     TaskCardAction.share,
                     TaskCardAction.copyLink,
                   }.contains(action))
@@ -129,8 +125,6 @@ class TaskCard extends StatelessWidget {
         context.push('/tasks/${task.id}', extra: task);
       case TaskCardAction.move:
         onMove?.call();
-      case TaskCardAction.inbox:
-        await showProjectTaskInboxSheet(context, task);
       case TaskCardAction.schedule:
         showScheduleProjectTask(context, task);
       case TaskCardAction.copyLink:
@@ -187,16 +181,27 @@ class TaskCard extends StatelessWidget {
               ),
         )
         .toList();
+    final estimateMinutes = num.tryParse(
+      task.detail?.unknownDetailFields['estimateMinutes']?.toString() ?? '',
+    );
+    final plannedMinutes = estimateMinutes?.isFinite == true
+        ? estimateMinutes!.round()
+        : task.estimate.isFinite
+        ? (task.estimate * 60).round()
+        : 0;
+    final timingMinutes = plannedMinutes > 0
+        ? plannedMinutes
+        : task.timerElapsedMs ~/ Duration.millisecondsPerMinute;
+    final showTiming =
+        cardView.shows(CardField.timing) &&
+        task.isTimingEnabled &&
+        timingMinutes > 0;
     final hasMetadata =
         (cardView.shows(CardField.dates) && task.end != null) ||
         (cardView.shows(CardField.checklists) && task.checklistTotal > 0) ||
         (cardView.shows(CardField.files) && task.fileCount > 0) ||
         (cardView.shows(CardField.comments) && task.commentCount > 0) ||
-        (cardView.shows(CardField.timing) &&
-            task.isTimingEnabled &&
-            (task.estimate > 0 ||
-                task.timerElapsedMs > 0 ||
-                task.timerStartedAt != null)) ||
+        showTiming ||
         (cardView.shows(CardField.resources) && task.resourceCount > 0) ||
         (cardView.shows(CardField.assignees) && task.assignees.isNotEmpty);
     final overdue = isTaskOverdue(task, DateTime.now());
@@ -376,16 +381,12 @@ class TaskCard extends StatelessWidget {
                               ),
                             ],
                           ),
-                        if (cardView.shows(CardField.timing) &&
-                            task.isTimingEnabled &&
-                            (task.estimate > 0 ||
-                                task.timerElapsedMs > 0 ||
-                                task.timerStartedAt != null))
+                        if (showTiming)
                           _TaskCardCount(
                             icon: LucideIcons.clock,
-                            count: task.estimate > 0
-                                ? '${task.estimate.toStringAsFixed(0)} мин'
-                                : '${task.timerElapsedMs ~/ 60000} мин',
+                            count: tr(context, '{p0} мин', {
+                              'p0': timingMinutes,
+                            }),
                             label: 'Тайминг задачи',
                           ),
                         if (cardView.shows(CardField.resources) &&

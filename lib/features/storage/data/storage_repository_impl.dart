@@ -1,3 +1,4 @@
+import '../../../core/auth/auth_session.dart';
 import 'models/storage_summary_page_dto.dart';
 import 'models/storage_analysis_result_dto.dart';
 import 'models/storage_summary_content_dto.dart';
@@ -28,6 +29,7 @@ class StorageRepositoryImpl implements StorageRepository {
           );
   final Dio dio, downloads;
   final FlutterSecureStorage storage;
+  Future<void> _favoriteWrites = Future.value();
   Options options(StorageScope scope) =>
       Options(headers: {'X-Workspace-Id': scope.workspaceId});
   Map<String, dynamic> object(dynamic value) {
@@ -130,6 +132,7 @@ class StorageRepositoryImpl implements StorageRepository {
   @override
   Future<Set<String>> favorites(StorageScope scope) async {
     if (scope.source == StorageSource.chat) return {};
+    await _favoriteWrites;
     final raw = await storage.read(key: await _favoriteKey(scope));
     if (raw == null) return {};
     return (jsonDecode(raw) as List).cast<String>().toSet();
@@ -148,13 +151,23 @@ class StorageRepositoryImpl implements StorageRepository {
       );
       return;
     }
-    final key = await _favoriteKey(scope);
-    final raw = await storage.read(key: key);
-    final ids = raw == null
-        ? <String>{}
-        : (jsonDecode(raw) as List).cast<String>().toSet();
-    value ? ids.add(item.id) : ids.remove(item.id);
-    await storage.write(key: key, value: jsonEncode(ids.toList()));
+    final generation = authSession.generation;
+    final operation = _favoriteWrites.then((_) async {
+      if (generation != authSession.generation) return;
+      final key = await _favoriteKey(scope);
+      if (generation != authSession.generation) return;
+      final raw = await storage.read(key: key);
+      final ids = raw == null
+          ? <String>{}
+          : (jsonDecode(raw) as List).cast<String>().toSet();
+      value ? ids.add(item.id) : ids.remove(item.id);
+      await storage.write(key: key, value: jsonEncode(ids.toList()));
+    });
+    _favoriteWrites = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    await operation;
   }
 
   @override
@@ -198,7 +211,22 @@ class StorageRepositoryImpl implements StorageRepository {
     StorageItem item, {
     CancelToken? cancelToken,
   }) async {
-    final payload = item.dataUrl;
+    var payload = item.dataUrl;
+    final taskId = item.taskId;
+    if ((payload == null || payload.isEmpty) &&
+        scope.source == StorageSource.project &&
+        taskId != null &&
+        item.kind != StorageFileKind.link) {
+      final response = await dio.get<dynamic>(
+        'project-tasks/${Uri.encodeComponent(taskId)}',
+        options: options(scope),
+        cancelToken: cancelToken,
+      );
+      final task = object(response.data);
+      payload = StorageCollector.project([
+        task,
+      ]).where((file) => file.id == item.id).firstOrNull?.dataUrl;
+    }
     if (payload != null && payload.startsWith('data:')) {
       return ChatAttachmentLoader.decodePayload(payload);
     }

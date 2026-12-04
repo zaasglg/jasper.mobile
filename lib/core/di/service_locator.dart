@@ -136,7 +136,13 @@ Future<void> initServiceLocator() async {
   );
 
   sl.registerLazySingleton<ActivityRepository>(
-    () => ActivityRepository(sl(), sl()),
+    () => ActivityRepository(
+      sl(),
+      sl(),
+      workspaces: sl(),
+      profile: sl(),
+      readStorage: sl(),
+    ),
   );
 
   sl.registerLazySingleton<StorageRepository>(
@@ -197,6 +203,14 @@ Future<void> initServiceLocator() async {
     () => ChatRepositoryImpl(sl(), sl()),
     dispose: (repository) => (repository as ChatRepositoryImpl).dispose(),
   );
+  sl.registerFactoryParam<ChatRepositoryImpl, String, void>(
+    (workspaceId, _) =>
+        ChatRepositoryImpl(sl(), sl(), workspaceId: workspaceId),
+  );
+  sl.registerSingleton<OpenWorkspaceChat>((workspaceId) {
+    final repository = sl<ChatRepositoryImpl>(param1: workspaceId);
+    return (repository, repository.dispose);
+  });
   sl.registerLazySingleton<ChannelPhotoPicker>(
     () => GalleryChannelPhotoPicker(),
   );

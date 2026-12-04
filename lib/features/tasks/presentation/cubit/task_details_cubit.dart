@@ -712,6 +712,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     String projectId,
     int revision,
   ) async {
+    final profile = _loadCurrentUser(revision);
     try {
       final columns = await _repository.getColumns(projectId);
       if (!isClosed && revision == _loadRevision) {
@@ -728,9 +729,15 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     } on TaskDetailsException {
       // History is supplementary; the task stays usable when it is unavailable.
     }
+    await profile;
+  }
+
+  Future<void> _loadCurrentUser(int revision) async {
     try {
       final user = await _profileRepository.getCurrentUser();
-      if (!isClosed) emit(state.copyWith(currentUser: user));
+      if (!isClosed && revision == _loadRevision) {
+        emit(state.copyWith(currentUser: user));
+      }
     } catch (_) {
       // Comments still work with a neutral author label if profile loading fails.
     }

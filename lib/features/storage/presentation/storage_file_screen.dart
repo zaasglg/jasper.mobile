@@ -1,3 +1,5 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../core/theme/app_theme.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../core/widgets/app_snack_bar.dart';
 import 'package:pdfx/pdfx.dart';
@@ -34,25 +36,41 @@ Future<void> openStorageLink(String value) async {
   }
 }
 
-Future<void> saveStorageFile(
+Future<bool> saveStorageFile(
   StorageRepository repository,
   StorageScope scope,
   StorageItem item,
 ) async {
   final bytes = await repository.bytes(scope, item);
-  await FilePicker.saveFile(
+  final path = await FilePicker.saveFile(
     fileName: storageSafeName(item.name),
     bytes: bytes,
     mimeType: item.mimeType.isEmpty
         ? 'application/octet-stream'
         : item.mimeType,
   );
+  return path != null;
 }
 
+typedef StorageFilePreview = ({
+  StorageScope scope,
+  StorageItem item,
+  Future<void> Function() showActions,
+  StorageCubit storageCubit,
+});
+
 class StorageFileScreen extends StatefulWidget {
-  const StorageFileScreen({required this.scope, required this.item, super.key});
+  const StorageFileScreen({
+    required this.scope,
+    required this.item,
+    this.showActions,
+    this.storageCubit,
+    super.key,
+  });
   final StorageScope scope;
   final StorageItem item;
+  final Future<void> Function()? showActions;
+  final StorageCubit? storageCubit;
   @override
   State<StorageFileScreen> createState() => _StorageFileScreenState();
 }
@@ -119,6 +137,16 @@ class _StorageFileScreenState extends State<StorageFileScreen> {
     }
   }
 
+  Future<void> _showActions() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.showActions?.call();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -127,6 +155,14 @@ class _StorageFileScreenState extends State<StorageFileScreen> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
+      actions: [
+        if (widget.showActions != null)
+          IconButton(
+            tooltip: tr(context, 'Действия с файлом'),
+            onPressed: _busy ? null : _showActions,
+            icon: const Icon(LucideIcons.ellipsis),
+          ),
+      ],
     ),
     body: FutureBuilder<Uint8List>(
       future: _bytes,
@@ -200,17 +236,51 @@ class _StorageFileScreenState extends State<StorageFileScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : () => _open(bytes, save: true),
-                    icon: const Icon(LucideIcons.download, size: 16),
-                    label: Text(
-                      _busy
-                          ? tr(context, 'Подождите…')
-                          : tr(context, 'Сохранить на устройство'),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _open(bytes, save: true),
+                        icon: const Icon(LucideIcons.download, size: 16),
+                        label: Text(
+                          _busy
+                              ? tr(context, 'Подождите…')
+                              : tr(context, 'Сохранить на устройство'),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
                     ),
-                  ),
+                    if (widget.storageCubit case final cubit?) ...[
+                      const SizedBox(width: 8),
+                      BlocBuilder<StorageCubit, StorageState>(
+                        bloc: cubit,
+                        builder: (context, state) {
+                          final favorite = state.favorites.contains(
+                            widget.item.id,
+                          );
+                          return IconButton.outlined(
+                            tooltip: tr(
+                              context,
+                              favorite ? 'Убрать из избранного' : 'В избранное',
+                            ),
+                            isSelected: favorite,
+                            onPressed: _busy || state.busy
+                                ? null
+                                : () => cubit.favorite(widget.item),
+                            icon: const Icon(LucideIcons.star),
+                            selectedIcon: Icon(
+                              Icons.star_rounded,
+                              color: AppColors.of(context).dark
+                                  ? Colors.amber
+                                  : Colors.amber.shade800,
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],

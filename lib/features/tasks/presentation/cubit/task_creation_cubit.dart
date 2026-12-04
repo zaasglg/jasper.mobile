@@ -9,6 +9,14 @@ import '../../data/models/task_creation_models.dart';
 import '../../data/models/task_detail_model.dart';
 import '../../domain/repositories/task_creation_repository.dart';
 
+typedef TaskCreationAttachment = ({
+  String id,
+  String name,
+  int size,
+  String type,
+  String dataUrl,
+});
+
 class TaskCreationState extends Equatable {
   const TaskCreationState({
     this.catalog,
@@ -105,7 +113,7 @@ class TaskCreationCubit extends Cubit<TaskCreationState> {
     return 'Не удалось выполнить действие. Повторите попытку';
   }
 
-  Future<void> initialize({String? workspaceId}) async {
+  Future<void> initialize({String? workspaceId, String? projectId}) async {
     final revision = ++_revision;
     emit(state.copyWith(loading: true));
     try {
@@ -118,7 +126,7 @@ class TaskCreationCubit extends Cubit<TaskCreationState> {
           ? selected!
           : catalog.workspaces.firstOrNull?.id ?? '';
       emit(state.copyWith(catalog: catalog, loading: false));
-      if (id.isNotEmpty) await selectWorkspace(id);
+      if (id.isNotEmpty) await selectWorkspace(id, projectId: projectId);
     } catch (error) {
       if (!isClosed && revision == _revision) {
         emit(state.copyWith(loading: false, error: message(error)));
@@ -126,7 +134,7 @@ class TaskCreationCubit extends Cubit<TaskCreationState> {
     }
   }
 
-  Future<void> selectWorkspace(String id) async {
+  Future<void> selectWorkspace(String id, {String? projectId}) async {
     if (state.submitting ||
         state.catalog?.workspaces.any((e) => e.id == id) != true) {
       return;
@@ -152,7 +160,12 @@ class TaskCreationCubit extends Cubit<TaskCreationState> {
       final projects = await repository.projects(id);
       if (isClosed || revision != _revision) return;
       emit(state.copyWith(projects: projects, loadingProjects: false));
-      if (projects.length == 1) await selectProject(projects.single.id);
+      if (projectId != null &&
+          projects.any((project) => project.id == projectId)) {
+        await selectProject(projectId);
+      } else if (projects.length == 1) {
+        await selectProject(projects.single.id);
+      }
     } catch (error) {
       if (!isClosed && revision == _revision) {
         emit(state.copyWith(loadingProjects: false, error: message(error)));
@@ -227,6 +240,18 @@ class TaskCreationCubit extends Cubit<TaskCreationState> {
       ),
     );
   }
+
+  void addInitialAttachments(List<TaskCreationAttachment> attachments) =>
+      addFiles([
+        for (final file in attachments)
+          TaskFileModel(
+            id: file.id,
+            name: file.name,
+            size: file.size,
+            type: file.type,
+            dataUrl: file.dataUrl,
+          ),
+      ]);
 
   void addFiles(List<TaskFileModel> files) {
     if (state.submitting) return;

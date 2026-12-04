@@ -125,7 +125,7 @@ class StorageCollector {
             kind: classify(name, type),
             mimeType: type,
             date: created,
-            dataUrl: file['dataUrl']?.toString(),
+            dataUrl: (file['dataUrl'] ?? file['url'])?.toString(),
             sizeLabel: formatSize(file['size']),
             authorName: author,
             authorId: authorId,

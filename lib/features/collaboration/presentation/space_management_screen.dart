@@ -147,39 +147,41 @@ class _ManagementBody extends StatelessWidget {
                       ),
                       const SizedBox(height: AppSpacing.mdLg),
                       if (cubit.kind == SpaceKind.project) ...[
-                        _SettingsSectionLabel(text: tr(context, 'Структура')),
-                        const SizedBox(height: AppSpacing.sm),
-                        _SettingsCard(
-                          child: KeyedSubtree(
-                            key: const Key('create_subproject_action'),
-                            child: _ActionTile(
-                              icon: LucideIcons.cornerDownRight,
-                              iconColor: colors.accent,
-                              iconBg: colors.outgoingMessage,
-                              title: tr(context, 'Создать подпроект'),
-                              subtitle: tr(
-                                context,
-                                'Добавить проект внутри текущего проекта',
-                              ),
-                              onTap: state.saving || space.workspaceId == null
-                                  ? null
-                                  : () => showCreateProjectFlow(
-                                      context,
-                                      parent: ProjectModel(
-                                        id: space.id,
-                                        code: space.code ?? '',
-                                        name: space.name,
-                                        description: space.description,
-                                        workspaceId: space.workspaceId!,
-                                        start: null,
-                                        end: null,
-                                        isPinned: space.isPinned,
+                        if (space.parentId == null) ...[
+                          _SettingsSectionLabel(text: tr(context, 'Структура')),
+                          const SizedBox(height: AppSpacing.sm),
+                          _SettingsCard(
+                            child: KeyedSubtree(
+                              key: const Key('create_subproject_action'),
+                              child: _ActionTile(
+                                icon: LucideIcons.cornerDownRight,
+                                iconColor: colors.accent,
+                                iconBg: colors.outgoingMessage,
+                                title: tr(context, 'Создать подпроект'),
+                                subtitle: tr(
+                                  context,
+                                  'Добавить проект внутри текущего проекта',
+                                ),
+                                onTap: state.saving || space.workspaceId == null
+                                    ? null
+                                    : () => showCreateProjectFlow(
+                                        context,
+                                        parent: ProjectModel(
+                                          id: space.id,
+                                          code: space.code ?? '',
+                                          name: space.name,
+                                          description: space.description,
+                                          workspaceId: space.workspaceId!,
+                                          start: null,
+                                          end: null,
+                                          isPinned: space.isPinned,
+                                        ),
                                       ),
-                                    ),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: AppSpacing.mdLg),
+                          const SizedBox(height: AppSpacing.mdLg),
+                        ],
                         _SettingsSectionLabel(text: tr(context, 'Доступ')),
                         const SizedBox(height: AppSpacing.sm),
                         _SettingsCard(

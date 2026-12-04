@@ -1,8 +1,14 @@
+import 'dart:typed_data';
+import '../../chat/domain/repositories/chat_repository.dart';
+import '../../chat/presentation/widgets/forward_message_sheet.dart';
+import '../../tasks/presentation/cubit/task_creation_cubit.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../core/widgets/app_back_button.dart';
 import '../../../core/widgets/app_snack_bar.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import 'package:file_picker/file_picker.dart';
@@ -42,6 +48,169 @@ class _StorageBodyState extends State<_StorageBody> {
   bool _grid = true;
   String _query = '';
   String? _author;
+  bool _selecting = false;
+  final _selected = <String>{};
+  bool get _isProject => widget.scope.source == StorageSource.project;
+
+  void _toggleSelection(StorageItem item) => setState(() {
+    _selecting = true;
+    if (!_selected.add(item.id)) _selected.remove(item.id);
+  });
+
+  void _clearSelection() => setState(() {
+    _selecting = false;
+    _selected.clear();
+  });
+
+  bool _isFile(StorageItem item) => item.kind != StorageFileKind.link;
+
+  Future<void> _createTask(List<StorageItem> items) async {
+    final files = <TaskCreationAttachment>[];
+    await cubit.action(() async {
+      var total = 0;
+      for (final item in items) {
+        final bytes = await cubit.readBytes(item);
+        total += bytes.length;
+        if (total > 35 * 1024 * 1024) {
+          throw const StorageException(
+            'Общий размер вложений должен быть не больше 35 МБ',
+          );
+        }
+        final dataUrl = _attachmentData(item, bytes);
+        files.add((
+          id: item.id,
+          name: item.name,
+          size: bytes.length,
+          type: UriData.parse(dataUrl).mimeType,
+          dataUrl: dataUrl,
+        ));
+      }
+    });
+    if (!mounted || files.length != items.length) return;
+    await context.push(
+      Uri(
+        path: '/tasks/new',
+        queryParameters: {
+          'workspaceId': widget.scope.workspaceId,
+          'projectId': widget.scope.id,
+        },
+      ).toString(),
+      extra: files,
+    );
+    if (mounted) await cubit.load();
+  }
+
+  String _attachmentData(StorageItem item, Uint8List bytes) {
+    if (bytes.isEmpty) throw const StorageException('Файл пуст');
+    if (bytes.length > ChatMediaPayload.maxFileBytes) {
+      throw const StorageException('Максимальный размер файла — 25 МБ');
+    }
+    return ChatMediaPayload.dataUrl(
+      item.name,
+      bytes,
+      mimeType: item.mimeType.isEmpty ? null : item.mimeType,
+    );
+  }
+
+  Future<void> _forward(List<StorageItem> items) async {
+    final source = cubit;
+    final (chat, dispose) = sl<OpenWorkspaceChat>()(widget.scope.workspaceId);
+    final sent = <String, Set<String>>{};
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        isDismissible: false,
+        enableDrag: false,
+        builder: (_) => ForwardMessageSheet.share(
+          title: 'Переслать в мессенджер',
+          loadTargets: chat.getConversations,
+          onSend: (target) async {
+            final completed = sent.putIfAbsent(target.threadId, () => {});
+            for (final item in items) {
+              if (completed.contains(item.id)) continue;
+              final bytes = await source.readBytes(item);
+              await chat.sendMessage(
+                conversation: target,
+                text: ChatMediaPayload.fileText(item.name, bytes.length),
+                mention: _attachmentData(item, bytes),
+              );
+              completed.add(item.id);
+            }
+            return true;
+          },
+        ),
+      );
+    } finally {
+      await dispose();
+    }
+  }
+
+  Future<void> _download(List<StorageItem> items) => cubit.action(() async {
+    final source = cubit;
+    for (final item in items) {
+      if (!mounted) return;
+      final saved = await saveStorageFile(
+        source.repository,
+        widget.scope,
+        item,
+      );
+      if (!saved) return;
+    }
+  });
+
+  Future<void> _selectionMenu(
+    List<StorageItem> items,
+    StorageState state,
+  ) async {
+    final remove = items.every((item) => state.favorites.contains(item.id));
+    final filesOnly = items.every(_isFile);
+    final action = await showAppActionMenu<String>(
+      context,
+      title: tr(context, 'Выбрано: {p0}', {'p0': items.length}),
+      groups: [
+        [
+          AppMenuAction(
+            value: 'favorite',
+            label: tr(context, remove ? 'Убрать из избранного' : 'В избранное'),
+            icon: LucideIcons.star,
+          ),
+          if (filesOnly) ..._fileActions(),
+        ],
+      ],
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'favorite':
+        await cubit.setFavorites(items, !remove);
+        if (mounted && cubit.state.error == null) _clearSelection();
+      case 'download':
+        await _download(items);
+      case 'forward':
+        await _forward(items);
+      case 'task':
+        await _createTask(items);
+    }
+  }
+
+  List<AppMenuAction<String>> _fileActions() => [
+    AppMenuAction(
+      value: 'download',
+      label: tr(context, 'Скачать'),
+      icon: LucideIcons.download,
+    ),
+    AppMenuAction(
+      value: 'forward',
+      label: tr(context, 'Переслать в мессенджер'),
+      icon: LucideIcons.send,
+    ),
+    AppMenuAction(
+      value: 'task',
+      label: tr(context, 'Создать задачу'),
+      icon: LucideIcons.listPlus,
+    ),
+  ];
+
   StorageCubit get cubit => context.read<StorageCubit>();
   static const labels = {
     StorageCategory.media: 'Медиа',
@@ -55,6 +224,60 @@ class _StorageBodyState extends State<_StorageBody> {
     borderRadius: BorderRadius.all(Radius.circular(12)),
     borderSide: BorderSide.none,
   );
+  void _selectCategory(StorageCategory? category) {
+    if (category == null || category == _category) return;
+    setState(() => _category = category);
+    if (category == StorageCategory.summaries) cubit.loadSummaries();
+  }
+
+  Widget _storageTabs(
+    List<StorageCategory> categories,
+    int Function(StorageCategory) count,
+  ) {
+    final colors = AppColors.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (_isProject &&
+            defaultTargetPlatform == TargetPlatform.iOS &&
+            !MediaQuery.highContrastOf(context) &&
+            MediaQuery.textScalerOf(context).scale(13) <= 16 &&
+            constraints.maxWidth >= 340) {
+          return LiquidGlassSegmentedControl(
+            expand: true,
+            segments: [
+              for (final category in categories)
+                LiquidGlassSegment(label: tr(context, labels[category]!)),
+            ],
+            selectedIndex: categories.indexOf(_category),
+            onChanged: (index) => _selectCategory(categories[index]),
+          );
+        }
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: CupertinoSlidingSegmentedControl<StorageCategory>(
+            groupValue: _category,
+            backgroundColor: _isProject
+                ? colors.subtleSurface
+                : _dark
+                ? const Color(0xFF2C2C2E)
+                : const Color(0xFFF1F3F7),
+            thumbColor: _isProject
+                ? colors.canvas
+                : _dark
+                ? const Color(0xFF636366)
+                : Theme.of(context).colorScheme.surface,
+            padding: EdgeInsets.all(_isProject ? 3 : 4),
+            onValueChanged: _selectCategory,
+            children: {
+              for (final category in categories)
+                category: _categorySegment(category, count(category)),
+            },
+          ),
+        );
+      },
+    );
+  }
+
   Widget _categorySegment(StorageCategory category, int count) {
     final selected = category == _category;
     final color = selected
@@ -71,7 +294,7 @@ class _StorageBodyState extends State<_StorageBody> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                labels[category]!,
+                tr(context, labels[category]!),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
@@ -127,14 +350,15 @@ class _StorageBodyState extends State<_StorageBody> {
     });
   }
 
-  Future<void> _menu(StorageItem item) async {
+  Future<void> _menu(StorageItem item, {bool previewing = false}) async {
+    if (!mounted || cubit.state.busy) return;
     final state = cubit.state;
     final action = await showAppActionMenu<String>(
       context,
       title: item.name,
       groups: [
         [
-          if (item.canOpen)
+          if (!previewing && _canOpen(item))
             AppMenuAction(
               value: 'open',
               label: item.kind == StorageFileKind.link
@@ -149,7 +373,8 @@ class _StorageBodyState extends State<_StorageBody> {
                 : tr(context, 'В избранное'),
             icon: LucideIcons.star,
           ),
-          if (item.canOpen && item.kind != StorageFileKind.link)
+          if (_isProject && _isFile(item)) ..._fileActions(),
+          if (!_isProject && item.canOpen && _isFile(item))
             AppMenuAction(
               value: 'download',
               label: tr(context, 'Скачать'),
@@ -166,7 +391,7 @@ class _StorageBodyState extends State<_StorageBody> {
           if (item.canAnalyze && item.canOpen)
             AppMenuAction(
               value: 'analyze',
-              label: tr(context, 'Создать задачи из файла'),
+              label: tr(context, 'Распознать задачи из файла'),
               icon: LucideIcons.sparkles,
             ),
         ],
@@ -189,9 +414,11 @@ class _StorageBodyState extends State<_StorageBody> {
       case 'favorite':
         await cubit.favorite(item);
       case 'download':
-        await cubit.action(
-          () => saveStorageFile(cubit.repository, widget.scope, item),
-        );
+        await _download([item]);
+      case 'forward':
+        await _forward([item]);
+      case 'task':
+        await _createTask([item]);
       case 'source':
         if (item.taskId != null) {
           await context.push('/tasks/${Uri.encodeComponent(item.taskId!)}');
@@ -254,11 +481,25 @@ class _StorageBodyState extends State<_StorageBody> {
     }
   }
 
+  bool _canOpen(StorageItem item) =>
+      item.canOpen ||
+      (_isProject && item.kind == StorageFileKind.image && item.taskId != null);
+
   Future<void> _open(StorageItem item) async {
     if (item.kind == StorageFileKind.link) {
       await cubit.action(() => openStorageLink(item.url ?? ''));
-    } else if (item.canOpen) {
-      await context.push('/storage-file', extra: (widget.scope, item));
+    } else if (_canOpen(item)) {
+      await context.push(
+        '/storage-file',
+        extra: _isProject
+            ? (
+                scope: widget.scope,
+                item: item,
+                showActions: () => _menu(item, previewing: true),
+                storageCubit: cubit,
+              )
+            : (widget.scope, item),
+      );
     } else {
       await _menu(item);
     }
@@ -311,6 +552,9 @@ class _StorageBodyState extends State<_StorageBody> {
       }
     },
     builder: (context, state) {
+      final selectedItems = state.items
+          .where((item) => _selected.contains(item.id))
+          .toList();
       final categories = StorageCategory.values.where(
         (e) =>
             widget.scope.source == StorageSource.chat ||
@@ -360,12 +604,16 @@ class _StorageBodyState extends State<_StorageBody> {
           scrolledUnderElevation: 0,
           centerTitle: false,
           titleSpacing: 0,
-          leading: AppBackButton(onPressed: context.pop),
+          leading: AppBackButton(
+            onPressed: _selecting ? _clearSelection : context.pop,
+          ),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                tr(context, 'Кладовка'),
+                _selecting
+                    ? tr(context, 'Выбрано: {p0}', {'p0': selectedItems.length})
+                    : tr(context, 'Кладовка'),
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
               Text(
@@ -380,18 +628,37 @@ class _StorageBodyState extends State<_StorageBody> {
             ],
           ),
           actions: [
-            IconButton(
-              tooltip: tr(context, 'Обновить'),
-              onPressed: state.loading
-                  ? null
-                  : () {
-                      cubit.load();
-                      if (_category == StorageCategory.summaries) {
-                        cubit.loadSummaries();
-                      }
-                    },
-              icon: const Icon(LucideIcons.refreshCw, size: 16),
-            ),
+            if (_isProject)
+              IconButton(
+                tooltip: tr(
+                  context,
+                  _selecting ? 'Действия с файлами' : 'Выбрать файлы',
+                ),
+                onPressed:
+                    state.busy ||
+                        state.loading ||
+                        (_selecting && selectedItems.isEmpty)
+                    ? null
+                    : _selecting
+                    ? () => _selectionMenu(selectedItems, state)
+                    : () => setState(() => _selecting = true),
+                icon: Icon(
+                  _selecting ? LucideIcons.ellipsis : LucideIcons.listChecks,
+                ),
+              ),
+            if (!_isProject)
+              IconButton(
+                tooltip: tr(context, 'Обновить'),
+                onPressed: state.loading
+                    ? null
+                    : () {
+                        cubit.load();
+                        if (_category == StorageCategory.summaries) {
+                          cubit.loadSummaries();
+                        }
+                      },
+                icon: const Icon(LucideIcons.refreshCw, size: 16),
+              ),
             if (widget.scope.source == StorageSource.chat)
               IconButton(
                 tooltip: tr(context, 'Добавить файл'),
@@ -467,8 +734,8 @@ class _StorageBodyState extends State<_StorageBody> {
                       tooltip: tr(context, 'Фильтр по автору'),
                       onPressed: () => _filter(state),
                       icon: Icon(
-                        LucideIcons.slidersHorizontal,
-                        size: 16,
+                        LucideIcons.users,
+                        size: 18,
                         color: _author != null
                             ? Theme.of(context).colorScheme.primary
                             : null,
@@ -489,30 +756,7 @@ class _StorageBodyState extends State<_StorageBody> {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: CupertinoSlidingSegmentedControl<StorageCategory>(
-                    groupValue: _category,
-                    padding: const EdgeInsets.all(4),
-                    backgroundColor: _dark
-                        ? const Color(0xFF2C2C2E)
-                        : const Color(0xFFF1F3F7),
-                    thumbColor: _dark
-                        ? const Color(0xFF636366)
-                        : Theme.of(context).colorScheme.surface,
-                    onValueChanged: (category) {
-                      if (category == null || category == _category) return;
-                      setState(() => _category = category);
-                      if (category == StorageCategory.summaries) {
-                        cubit.loadSummaries();
-                      }
-                    },
-                    children: {
-                      for (final category in categories)
-                        category: _categorySegment(category, count(category)),
-                    },
-                  ),
-                ),
+                child: _storageTabs(categories.toList(), count),
               ),
               if (widget.scope.source == StorageSource.project &&
                   _category == StorageCategory.favorites)
@@ -597,12 +841,18 @@ class _StorageBodyState extends State<_StorageBody> {
                                   ),
                                 )
                               else
-                                SliverList.builder(
-                                  itemCount: group.value.length,
-                                  itemBuilder: (context, index) => _tile(
-                                    group.value[index],
-                                    state,
-                                    list: true,
+                                SliverPadding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: _isProject ? 16 : 0,
+                                  ),
+                                  sliver: SliverList.builder(
+                                    itemCount: group.value.length,
+                                    itemBuilder: (context, index) => _tile(
+                                      group.value[index],
+                                      state,
+                                      list: true,
+                                      striped: index.isEven,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -660,7 +910,12 @@ class _StorageBodyState extends State<_StorageBody> {
         ),
     ],
   );
-  Widget _tile(StorageItem item, StorageState state, {bool list = false}) {
+  Widget _tile(
+    StorageItem item,
+    StorageState state, {
+    bool list = false,
+    bool striped = false,
+  }) {
     final icon = switch (item.kind) {
       StorageFileKind.image => LucideIcons.image,
       StorageFileKind.video => LucideIcons.circlePlay,
@@ -668,13 +923,53 @@ class _StorageBodyState extends State<_StorageBody> {
       StorageFileKind.link => LucideIcons.link,
       _ => LucideIcons.fileText,
     };
+    final colors = AppColors.of(context);
+    final selected = _selected.contains(item.id);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+      side: BorderSide(
+        color: selected
+            ? colors.accent
+            : (_dark
+                  ? colors.border
+                  : Color.alphaBlend(
+                      colors.ink.withValues(alpha: .20),
+                      colors.canvas,
+                    )),
+      ),
+    );
+    void tap() => _selecting ? _toggleSelection(item) : _open(item);
+    void startSelection() => _toggleSelection(item);
+    final selectionIcon = Icon(
+      selected ? LucideIcons.circleCheck : LucideIcons.circle,
+      color: selected ? colors.accent : colors.muted,
+    );
     final menu = IconButton(
-      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-      padding: EdgeInsets.zero,
-      color: AppColors.of(context).muted,
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(44),
+        minimumSize: const Size.square(44),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
+        foregroundColor: colors.ink,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
       tooltip: tr(context, 'Действия с файлом'),
       onPressed: state.busy ? null : () => _menu(item),
-      icon: const Icon(LucideIcons.ellipsis, size: 16),
+      icon: Ink(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: colors.badgeSurface,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Icon(LucideIcons.ellipsis, size: 17),
+      ),
+    );
+    final favoriteIcon = Icon(
+      Icons.star_rounded,
+      size: 16,
+      color: _dark ? Colors.amber : Colors.amber.shade800,
+      semanticLabel: tr(context, 'Избранное'),
     );
     final metadata = [
       item.sizeLabel,
@@ -682,12 +977,58 @@ class _StorageBodyState extends State<_StorageBody> {
       item.taskDisplayId,
     ].where((e) => e.isNotEmpty).join(' · ');
     if (list) {
-      return ListTile(
-        leading: Icon(icon, size: 20),
-        title: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(metadata, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: menu,
-        onTap: () => _open(item),
+      final row = ListTile(
+        key: ValueKey('storage-list-${item.id}'),
+        shape: _isProject
+            ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))
+            : null,
+        minTileHeight: _isProject ? 60 : null,
+        minVerticalPadding: _isProject ? 8 : null,
+        contentPadding: _isProject
+            ? const EdgeInsetsDirectional.only(start: 12, end: 6)
+            : null,
+        horizontalTitleGap: _isProject ? 12 : null,
+        minLeadingWidth: _isProject ? 28 : null,
+        tileColor: _isProject && striped ? colors.subtleSurface : null,
+        selectedTileColor: _isProject ? colors.outgoingMessage : null,
+        selectedColor: _isProject ? colors.ink : null,
+        selected: selected,
+        onLongPress: _isProject && !state.busy ? startSelection : null,
+        leading: Icon(icon, size: 20, color: _isProject ? colors.accent : null),
+        title: Text(
+          item.name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: _isProject
+              ? const TextStyle(fontWeight: FontWeight.w600)
+              : null,
+        ),
+        subtitle: _isProject && metadata.isEmpty
+            ? null
+            : Padding(
+                padding: EdgeInsets.only(top: _isProject ? 3 : 0),
+                child: Text(
+                  metadata,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _isProject ? TextStyle(color: colors.muted) : null,
+                ),
+              ),
+        trailing: _selecting
+            ? SizedBox(width: 44, child: selectionIcon)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (state.favorites.contains(item.id)) favoriteIcon,
+                  menu,
+                ],
+              ),
+        onTap: state.busy ? null : tap,
+      );
+      if (!_isProject) return row;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Material(type: MaterialType.transparency, child: row),
       );
     }
     Widget preview = Icon(
@@ -723,10 +1064,12 @@ class _StorageBodyState extends State<_StorageBody> {
       color: _dark
           ? Theme.of(context).colorScheme.surfaceContainerLow
           : Colors.white,
-      borderRadius: BorderRadius.circular(14),
+      shape: shape,
+      borderOnForeground: true,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _open(item),
+        onTap: state.busy ? null : tap,
+        onLongPress: _isProject && !state.busy ? startSelection : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -762,21 +1105,13 @@ class _StorageBodyState extends State<_StorageBody> {
                         ),
                       ),
                     if (state.favorites.contains(item.id))
-                      const Positioned(
-                        top: 8,
-                        left: 8,
-                        child: Icon(
-                          LucideIcons.star,
-                          size: 16,
-                          color: Color(0xFF7660E4),
-                        ),
-                      ),
+                      Positioned(top: 8, left: 8, child: favoriteIcon),
                   ],
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 2, 0, 0),
+              padding: const EdgeInsets.fromLTRB(10, 4, 6, 0),
               child: Row(
                 children: [
                   Expanded(
@@ -790,7 +1125,13 @@ class _StorageBodyState extends State<_StorageBody> {
                       ),
                     ),
                   ),
-                  menu,
+                  if (_selecting)
+                    Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: selectionIcon,
+                    )
+                  else
+                    menu,
                 ],
               ),
             ),

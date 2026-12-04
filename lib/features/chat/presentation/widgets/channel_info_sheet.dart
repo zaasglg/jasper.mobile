@@ -98,7 +98,8 @@ class ChannelInfoSheet extends StatelessWidget {
                     const SizedBox(height: 20),
                     if (state.loading)
                       const Center(child: CircularProgressIndicator()),
-                    if (info?.canManageImage == true) ...[
+                    if (!channel.isReadOnly &&
+                        info?.canManageImage == true) ...[
                       TextButton.icon(
                         key: const Key('channel-photo-choose'),
                         onPressed: state.saving ? null : cubit.choosePhoto,

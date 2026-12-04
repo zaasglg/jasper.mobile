@@ -1,3 +1,5 @@
+import '../../features/tasks/presentation/cubit/task_details_state.dart';
+import '../../features/chat/data/repositories/chat_repository_impl.dart';
 import '../../features/kanban/presentation/screens/task_archive_screen.dart';
 import '../../features/profile/presentation/cubit/profile_state.dart';
 import '../../features/kanban/presentation/screens/task_move_screen.dart';
@@ -102,8 +104,19 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/storage-file',
       redirect: (context, state) =>
-          state.extra is (StorageScope, StorageItem) ? null : '/projects',
+          state.extra is (StorageScope, StorageItem) ||
+              state.extra is StorageFilePreview
+          ? null
+          : '/projects',
       builder: (context, state) {
+        if (state.extra case final StorageFilePreview preview) {
+          return StorageFileScreen(
+            scope: preview.scope,
+            item: preview.item,
+            showActions: preview.showActions,
+            storageCubit: preview.storageCubit,
+          );
+        }
         final args = state.extra! as (StorageScope, StorageItem);
         return StorageFileScreen(scope: args.$1, item: args.$2);
       },
@@ -249,8 +262,16 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/tasks/new',
       builder: (context, state) => BlocProvider(
-        create: (_) => sl<TaskCreationCubit>()
-          ..initialize(workspaceId: state.uri.queryParameters['workspaceId']),
+        create: (_) {
+          final cubit = sl<TaskCreationCubit>();
+          if (state.extra case final List<TaskCreationAttachment> files) {
+            cubit.addInitialAttachments(files);
+          }
+          return cubit..initialize(
+            workspaceId: state.uri.queryParameters['workspaceId'],
+            projectId: state.uri.queryParameters['projectId'],
+          );
+        },
         child: const TaskCreationScreen(),
       ),
     ),
@@ -292,7 +313,27 @@ final appRouter = GoRouter(
                   sl<TaskDetailsCubit>()..load(taskId, initialTask: task),
             ),
           ],
-          child: TaskDetailsScreen(taskId: taskId, task: task),
+          child: BlocListener<TaskDetailsCubit, TaskDetailsState>(
+            listenWhen: (previous, current) =>
+                current.status == TaskDetailsStatus.success &&
+                current.currentUser != null &&
+                (previous.status != current.status ||
+                    previous.currentUser?.id != current.currentUser?.id),
+            listener: (_, details) async {
+              try {
+                await sl<ActivityRepository>().markTaskCommentsRead(
+                  details.currentUser!.id,
+                  taskId,
+                  details.detail.comments.map((comment) => comment.id),
+                );
+              } catch (_) {}
+            },
+            child: TaskDetailsScreen(
+              taskId: taskId,
+              task: task,
+              focusDiscussion: state.uri.queryParameters['reply'] == '1',
+            ),
+          ),
         );
       },
     ),
@@ -424,14 +465,37 @@ final appRouter = GoRouter(
                             title: 'Переписка',
                             isChannel: false,
                           );
-                    return BlocProvider<ConversationCubit>(
+                    final workspaceId =
+                        state.uri.queryParameters['workspaceId'] ??
+                        conversation.workspaceId;
+                    Widget conversationPage(ChatRepository repository) =>
+                        BlocProvider<ConversationCubit>(
+                          create: (_) => ConversationCubit(
+                            repository,
+                            conversation,
+                            resolveChannel:
+                                state.extra is! ChatConversationModel &&
+                                !fallbackId.startsWith('dm:'),
+                          )..load(),
+                          child: ConversationScreen(
+                            conversation: conversation,
+                            initialMessageId:
+                                state.uri.queryParameters['messageId'],
+                            focusComposer:
+                                state.uri.queryParameters['reply'] == '1',
+                          ),
+                        );
+                    if (workspaceId == null || workspaceId.isEmpty) {
+                      return conversationPage(sl<ChatRepository>());
+                    }
+                    return RepositoryProvider<ChatRepositoryImpl>(
                       create: (_) =>
-                          ConversationCubit(sl<ChatRepository>(), conversation)
-                            ..load(),
-                      child: ConversationScreen(
-                        conversation: conversation,
-                        initialMessageId:
-                            state.uri.queryParameters['messageId'],
+                          sl<ChatRepositoryImpl>(param1: workspaceId),
+                      dispose: (repository) => repository.dispose(),
+                      child: Builder(
+                        builder: (context) => conversationPage(
+                          context.read<ChatRepositoryImpl>(),
+                        ),
                       ),
                     );
                   },

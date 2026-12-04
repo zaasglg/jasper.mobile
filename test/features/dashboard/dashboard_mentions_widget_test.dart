@@ -129,7 +129,7 @@ void main() {
   });
   test('read state is isolated between users and workspaces', () async {
     FlutterSecureStorage.setMockInitialValues({});
-    const storage = MentionsReadStorage(FlutterSecureStorage());
+    final storage = MentionsReadStorage(FlutterSecureStorage());
     await storage.save('u', 'w', {'mention:1'});
     expect(await storage.load('u', 'w'), {'mention:1'});
     expect(await storage.load('other', 'w'), isEmpty);

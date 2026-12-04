@@ -14,6 +14,7 @@ mixin MessengerRefreshLifecycle<T extends StatefulWidget> on State<T> {
   StreamSubscription<WorkspaceState>? _workspaceSubscription;
   bool _resumed = true, _staleWorkspace = false;
   String? _workspace;
+  int _authGeneration = authSession.generation;
   String get messengerRefreshPath;
   bool get isMessengerConversation => false;
   void setMessengerRefresh(bool active);
@@ -66,7 +67,11 @@ mixin MessengerRefreshLifecycle<T extends StatefulWidget> on State<T> {
   }
 
   void _authChanged() {
-    if (authSession.requiresLogin) invalidateMessenger();
+    if (_authGeneration != authSession.generation) {
+      _authGeneration = authSession.generation;
+      setMessengerRefresh(false);
+      invalidateMessenger();
+    }
     _refreshVisibility();
   }
 

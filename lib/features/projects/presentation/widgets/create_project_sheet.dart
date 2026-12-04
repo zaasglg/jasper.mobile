@@ -16,14 +16,6 @@ import '../../../workspaces/presentation/cubit/workspace_state.dart';
 import '../cubit/projects_cubit.dart';
 import '../cubit/projects_state.dart';
 
-const _ink = Color(0xFF20222D);
-const _secondary = Color(0xFF666B80);
-const _muted = Color(0xFF989DA9);
-const _border = Color(0xFFDADCE2);
-const _surface = Color(0xFFFAFAF9);
-const _accent = Color(0xFF6D5FE0);
-const _danger = Color(0xFFB42318);
-
 Future<void> showCreateProjectFlow(
   BuildContext context, {
   ProjectModel? parent,
@@ -48,7 +40,7 @@ Future<void> showCreateProjectFlow(
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: AppColors.of(context).canvas,
-    barrierColor: _ink.withValues(alpha: 0.36),
+    barrierColor: Colors.black.withValues(alpha: 0.36),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
@@ -129,7 +121,7 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
         code: _generateProjectCode(),
         name: _nameController.text,
         description: _descriptionController.text,
-        workspaceId: _workspace.id,
+        workspaceId: widget.parent?.workspaceId ?? _workspace.id,
         parentId: widget.parent?.id,
         progress: 0,
         isPinned: false,
@@ -152,6 +144,7 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return BlocBuilder<ProjectsCubit, ProjectsState>(
       builder: (context, state) {
@@ -169,8 +162,12 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  _SheetHeader(disabled: disabled, onClose: _close),
-                  const Divider(height: 1, color: _border),
+                  _SheetHeader(
+                    disabled: disabled,
+                    onClose: _close,
+                    parentName: widget.parent?.name,
+                  ),
+                  Divider(height: 1, color: colors.border),
                   Flexible(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
@@ -179,18 +176,6 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            if (widget.parent != null) ...[
-                              Text(
-                                tr(context, "Подпроект: {p0}", {
-                                  'p0': widget.parent!.name,
-                                }),
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: _secondary,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
                             _LabeledTextField(
                               key: const Key('project_name_field'),
                               controller: _nameController,
@@ -204,16 +189,18 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
                               ),
                             ),
                             const SizedBox(height: 16),
-                            _WorkspaceField(
-                              workspaces: widget.workspaces,
-                              selected: _workspace,
-                              enabled: !disabled && widget.parent == null,
-                              onChanged: (workspace) {
-                                if (workspace == null) return;
-                                setState(() => _workspace = workspace);
-                              },
-                            ),
-                            const SizedBox(height: 16),
+                            if (widget.parent == null) ...[
+                              _WorkspaceField(
+                                workspaces: widget.workspaces,
+                                selected: _workspace,
+                                enabled: !disabled,
+                                onChanged: (workspace) {
+                                  if (workspace == null) return;
+                                  setState(() => _workspace = workspace);
+                                },
+                              ),
+                              const SizedBox(height: 16),
+                            ],
                             _LabeledTextField(
                               key: const Key('project_description_field'),
                               controller: _descriptionController,
@@ -255,13 +242,20 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
 }
 
 class _SheetHeader extends StatelessWidget {
-  const _SheetHeader({required this.disabled, required this.onClose});
+  const _SheetHeader({
+    required this.disabled,
+    required this.onClose,
+    this.parentName,
+  });
+
+  final String? parentName;
 
   final bool disabled;
   final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
       child: Row(
@@ -271,24 +265,41 @@ class _SheetHeader extends StatelessWidget {
             height: 42,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: const Color(0xFFF0EDFF),
+              color: colors.outgoingMessage,
               borderRadius: BorderRadius.circular(11),
             ),
-            child: const Icon(
+            child: Icon(
               LucideIcons.folder,
               size: AppIconSizes.standard,
-              color: _accent,
+              color: colors.accent,
             ),
           ),
           const SizedBox(width: 14),
           Expanded(
-            child: Text(
-              tr(context, 'Новый проект'),
-              style: GoogleFonts.inter(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: _ink,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr(
+                    context,
+                    parentName == null ? 'Новый проект' : 'Новый подпроект',
+                  ),
+                  style: GoogleFonts.inter(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: colors.ink,
+                  ),
+                ),
+                if (parentName != null)
+                  Text(
+                    tr(context, 'Родительский проект: {p0}', {
+                      'p0': parentName!,
+                    }),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(fontSize: 13, color: colors.muted),
+                  ),
+              ],
             ),
           ),
           IconButton.outlined(
@@ -296,9 +307,9 @@ class _SheetHeader extends StatelessWidget {
             onPressed: disabled ? null : onClose,
             style: IconButton.styleFrom(
               minimumSize: const Size.square(44),
-              side: const BorderSide(color: _border),
-              foregroundColor: _secondary,
-              disabledForegroundColor: _muted,
+              side: BorderSide(color: colors.border),
+              foregroundColor: colors.ink,
+              disabledForegroundColor: colors.muted,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(11),
               ),
@@ -337,6 +348,7 @@ class _LabeledTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -349,8 +361,8 @@ class _LabeledTextField extends StatelessWidget {
           maxLines: maxLines,
           textInputAction: textInputAction,
           validator: validator,
-          style: GoogleFonts.inter(fontSize: 15, color: _ink),
-          decoration: _inputDecoration(hint: hint),
+          style: GoogleFonts.inter(fontSize: 15, color: colors.ink),
+          decoration: _inputDecoration(context, hint: hint),
         ),
       ],
     );
@@ -365,14 +377,15 @@ class _FieldLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Text.rich(
       TextSpan(
         children: <InlineSpan>[
           TextSpan(text: label),
           if (required)
-            const TextSpan(
+            TextSpan(
               text: ' *',
-              style: TextStyle(color: _danger),
+              style: TextStyle(color: colors.error),
             ),
         ],
       ),
@@ -381,7 +394,7 @@ class _FieldLabel extends StatelessWidget {
         fontSize: 13,
         height: 1.35,
         fontWeight: FontWeight.w600,
-        color: _secondary,
+        color: colors.ink,
       ),
     );
   }
@@ -402,6 +415,7 @@ class _WorkspaceField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final items = workspaces.any((workspace) => workspace.id == selected.id)
         ? workspaces
         : <WorkspaceModel>[selected, ...workspaces];
@@ -419,9 +433,9 @@ class _WorkspaceField extends StatelessWidget {
             size: AppIconSizes.standard,
           ),
           borderRadius: BorderRadius.circular(12),
-          dropdownColor: Colors.white,
-          style: GoogleFonts.inter(fontSize: 15, color: _ink),
-          decoration: _inputDecoration(),
+          dropdownColor: colors.quietSurface,
+          style: GoogleFonts.inter(fontSize: 15, color: colors.ink),
+          decoration: _inputDecoration(context),
           onChanged: enabled ? onChanged : null,
           selectedItemBuilder: (context) => items
               .map((workspace) => _WorkspaceOption(workspace: workspace))
@@ -500,17 +514,18 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF4F2),
-        border: Border.all(color: const Color(0xFFF4C7C2)),
+        color: colors.error.withValues(alpha: .08),
+        border: Border.all(color: colors.error.withValues(alpha: .35)),
         borderRadius: BorderRadius.circular(9),
       ),
       child: Text(
         message,
-        style: GoogleFonts.inter(fontSize: 13, color: _danger),
+        style: GoogleFonts.inter(fontSize: 13, color: colors.error),
       ),
     );
   }
@@ -529,6 +544,7 @@ class _FooterActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final base = Theme.of(context).brightness == Brightness.dark
         ? FTheme.neutral.dark.touch
         : FTheme.neutral.light.touch;
@@ -536,8 +552,8 @@ class _FooterActions extends StatelessWidget {
       data: FThemeData(
         touch: true,
         colors: base.colors.copyWith(
-          primary: _accent,
-          primaryForeground: Colors.white,
+          primary: colors.accent,
+          primaryForeground: colors.onAccent,
         ),
       ),
       child: LayoutBuilder(
@@ -572,11 +588,11 @@ class _FooterActions extends StatelessWidget {
               key: const Key('submit_project_button'),
               onPress: isCreating ? null : onSubmit,
               child: isCreating
-                  ? const SizedBox.square(
+                  ? SizedBox.square(
                       dimension: 20,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: colors.onAccent,
                       ),
                     )
                   : Flexible(
@@ -617,7 +633,8 @@ class _FooterActions extends StatelessWidget {
   }
 }
 
-InputDecoration _inputDecoration({String? hint}) {
+InputDecoration _inputDecoration(BuildContext context, {String? hint}) {
+  final colors = AppColors.of(context);
   OutlineInputBorder border(Color color, [double width = 1]) {
     return OutlineInputBorder(
       borderRadius: BorderRadius.circular(10),
@@ -628,25 +645,27 @@ InputDecoration _inputDecoration({String? hint}) {
   return InputDecoration(
     hintText: hint,
     counterText: '',
-    hintStyle: GoogleFonts.inter(color: _muted),
+    hintStyle: GoogleFonts.inter(color: colors.muted),
     filled: true,
-    fillColor: _surface,
+    fillColor: colors.subtleSurface,
     isDense: true,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
     border: border(Colors.transparent),
     enabledBorder: border(Colors.transparent),
     disabledBorder: border(Colors.transparent),
-    focusedBorder: border(_accent),
-    errorBorder: border(_danger),
-    focusedErrorBorder: border(_danger),
-    errorStyle: GoogleFonts.inter(fontSize: 11, color: _danger),
+    focusedBorder: border(colors.accent),
+    errorBorder: border(colors.error),
+    focusedErrorBorder: border(colors.error),
+    errorStyle: GoogleFonts.inter(fontSize: 11, color: colors.error),
   );
 }
 
 Color _parseWorkspaceColor(String? value) {
   final hex = value?.replaceFirst('#', '').trim();
-  if (hex == null || (hex.length != 6 && hex.length != 8)) return _accent;
+  if (hex == null || (hex.length != 6 && hex.length != 8)) {
+    return AppColors.accent;
+  }
   final parsed = int.tryParse(hex, radix: 16);
-  if (parsed == null) return _accent;
+  if (parsed == null) return AppColors.accent;
   return Color(hex.length == 6 ? 0xFF000000 | parsed : parsed);
 }

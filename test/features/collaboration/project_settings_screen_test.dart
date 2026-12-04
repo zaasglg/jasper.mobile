@@ -12,10 +12,12 @@ import 'package:jospar/features/collaboration/domain/collaboration_repository.da
 import 'package:jospar/features/collaboration/presentation/space_management_screen.dart';
 
 class _Repository implements CollaborationRepository {
+  _Repository({this.parentId});
+  final String? parentId;
   Map<String, dynamic>? saved;
   @override
   Future<ManagedSpace> getSpace(SpaceKind kind, String id) async =>
-      const ManagedSpace(id: 'p', name: 'Мой проект', code: 'PR');
+      ManagedSpace(id: 'p', name: 'Мой проект', code: 'PR', parentId: parentId);
   @override
   Future<List<SpaceMember>> members(SpaceKind kind, String id) async => [];
   @override
@@ -51,6 +53,25 @@ void main() {
           rootBundle.load('packages/lucide_icons_flutter/assets/lucide.ttf'),
         ))
         .load();
+  });
+
+  testWidgets('subproject settings hide creation of nested projects', (
+    tester,
+  ) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    sl.registerSingleton<CollaborationRepository>(
+      _Repository(parentId: 'root'),
+    );
+    addTearDown(() => sl.unregister<CollaborationRepository>());
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: const SpaceManagementScreen(kind: SpaceKind.project, id: 'p'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('create_subproject_action')), findsNothing);
+    expect(find.text('Структура'), findsNothing);
   });
 
   testWidgets(

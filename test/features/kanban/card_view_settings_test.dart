@@ -49,6 +49,33 @@ void main() {
     expect(task.copyWith(title: 'Новое имя').resourceCount, 1);
   });
 
+  testWidgets('card timing uses exact minutes and respects the task setting', (
+    tester,
+  ) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    Future<void> show(int minutes, {bool enabled = true}) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskCard(
+            task: ProjectTaskDto.fromJson({
+              'id': 't',
+              'est': 1,
+              'isTimingEnabled': enabled,
+              'detail': {'estimateMinutes': minutes},
+            }).toEntity(),
+          ),
+        ),
+      ),
+    );
+    await show(0);
+    expect(find.text('1 мин'), findsNothing);
+    expect(find.text('60 мин'), findsNothing);
+    await show(30);
+    expect(find.text('30 мин'), findsOneWidget);
+    await show(30, enabled: false);
+    expect(find.text('30 мин'), findsNothing);
+  });
+
   testWidgets('card elements hide independently, including personal labels', (
     tester,
   ) async {
@@ -64,7 +91,7 @@ void main() {
       fileCount: 3,
       commentCount: 4,
       resourceCount: 2,
-      estimate: 60,
+      estimate: 1,
       detail: ProjectTaskDetailSnapshot(
         cover: ProjectTaskCover(type: 'color', color: '#123456'),
       ),
