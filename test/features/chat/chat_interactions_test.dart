@@ -111,7 +111,18 @@ void main() {
       expect(await cubit.send('Ответ'), false);
       expect(cubit.state.replyTo, original);
       adapter.fail = false;
+      FlutterSecureStorage.setMockInitialValues({
+        'selected_workspace_id': 'w',
+        'access_token': 'x.${base64Url.encode(utf8.encode('{"sub":"me"}'))}.x',
+      });
+      final sent = cubit.stream.firstWhere(
+        (state) => state.messages.any(
+          (message) => !message.id.startsWith('local:') &&
+              message.text.endsWith('Ответ'),
+        ),
+      );
       expect(await cubit.send('Ответ'), true);
+      await sent;
       expect(
         adapter.requests
             .where((r) => r.path == 'messages' && r.method == 'POST')
@@ -669,9 +680,11 @@ class _Adapter implements HttpClientAdapter {
       result = {'id': 'me'};
     } else if (options.path == 'channels') {
       result = channels;
-    } else if (options.path == 'users/messenger-candidates') {
+    } else if ((options.path == 'users/messenger-candidates' ||
+        options.path == 'users/direct-message-candidates')) {
       result = users;
-    } else if (options.path == 'messages/threads') {
+    } else if ((options.path == 'messages/threads' ||
+        options.path == 'messages/direct')) {
       result = [];
     } else if (options.path == 'messages/typing') {
       result = options.method == 'GET'
@@ -685,9 +698,13 @@ class _Adapter implements HttpClientAdapter {
       result = payload(pinned: true);
     } else if (options.path.endsWith('/react')) {
       result = payload();
-    } else if (options.path == 'messages' && options.method == 'GET') {
+    } else if ((options.path == 'messages' ||
+            options.path.endsWith('/history')) &&
+        options.method == 'GET') {
       result = [payload(text: text)];
-    } else if (options.path == 'messages' && options.method == 'POST') {
+    } else if ((options.path == 'messages' ||
+            options.path.endsWith('/history')) &&
+        options.method == 'POST') {
       result = {
         ...payload(text: options.data['text']),
         ...Map<String, dynamic>.from(options.data as Map),

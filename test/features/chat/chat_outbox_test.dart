@@ -104,7 +104,13 @@ class _Adapter implements HttpClientAdapter {
         },
       );
     }
-    expect(options.data['userId'], 'me');
+    if (legacy) {
+      expect(options.data['userId'], 'me');
+    } else {
+      expect(options.path, 'messages/direct/dm%3Ame%3Apeer/history');
+      expect(options.data, isNot(contains('workspaceId')));
+      expect(options.data, isNot(contains('userId')));
+    }
     if (options.data['clientId'] != null) {
       ids.add(options.data['clientId'] as String);
     }
