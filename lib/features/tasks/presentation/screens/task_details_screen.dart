@@ -1,3 +1,9 @@
+import '../widgets/task_reaction_picker.dart';
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/services.dart';
+import '../../../chat/presentation/widgets/reaction_emoji.dart';
+import '../../../../core/widgets/app_dialog.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/widgets/task_completion_indicator.dart';
 import '../../../projects/domain/entities/project_task_model.dart';
@@ -29,7 +35,9 @@ import '../../../../core/widgets/app_action_menu.dart';
 import '../../../../core/theme/app_icon_sizes.dart';
 import '../widgets/task_details_skeleton.dart';
 import '../../../../core/utils/html_text.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import '../../../../core/theme/app_ui_tokens.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -63,9 +71,11 @@ class TaskDetailsScreen extends StatefulWidget {
 }
 
 class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
-  final TextEditingController _commentController = TextEditingController();
+  final _commentController = _DiscussionController();
   final _discussionFocus = FocusNode();
   final _discussionInput = GlobalKey();
+  final _discussionSection = GlobalKey();
+  bool? _discussionExpanded;
   bool _discussionFocused = false;
 
   void _focusReply() {
@@ -75,7 +85,8 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       if (!mounted || input == null || _discussionFocused) return;
       _discussionFocused = true;
       _discussionFocus.requestFocus();
-      Scrollable.ensureVisible(input, alignment: .5);
+      final section = _discussionSection.currentContext;
+      if (section != null) Scrollable.ensureVisible(section);
     });
   }
 
@@ -312,6 +323,20 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       AppSpacing.md,
       AppSpacing.xl + MediaQuery.paddingOf(context).bottom,
     );
+    final docked =
+        _discussionExpanded ??
+        (widget.focusDiscussion || state.detail.comments.isNotEmpty);
+    final composer = _DiscussionComposer(
+      controller: _commentController,
+      inputKey: _discussionInput,
+      focusNode: _discussionFocus,
+      isSending: state.isSaving || _pickingCommentFiles,
+      onSend: _sendComment,
+      draftFiles: _commentFiles,
+      onAttach: _pickCommentFiles,
+      onRemove: (file) => setState(() => _commentFiles.remove(file)),
+      onOpenFile: _previewFile,
+    );
     final sections = <Widget>[
       if (state.status == TaskDetailsStatus.failure)
         _InlineError(message: state.errorMessage ?? 'Ошибка загрузки'),
@@ -388,22 +413,24 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       ),
       _ExpandableSection(
         icon: LucideIcons.messageSquare,
+        key: _discussionSection,
         title: 'Обсуждение',
         count: state.detail.comments.length,
-        initiallyExpanded:
-            widget.focusDiscussion || state.detail.comments.isNotEmpty,
+        expanded: docked,
+        onExpansionChanged: (expanded) {
+          if (!expanded) _discussionFocus.unfocus();
+          setState(() => _discussionExpanded = expanded);
+        },
         child: _Discussion(
           currentUserId: state.currentUser?.id,
           comments: state.detail.comments,
-          controller: _commentController,
-          inputKey: _discussionInput,
-          focusNode: _discussionFocus,
-          isSending: state.isSaving || _pickingCommentFiles,
-          onSend: _sendComment,
-          draftFiles: _commentFiles,
-          onAttach: _pickCommentFiles,
-          onRemove: (file) => setState(() => _commentFiles.remove(file)),
           onOpenFile: _previewFile,
+          onReply: state.isSaving ? null : _replyToComment,
+          currentUserName: state.currentUser?.name,
+          onEdit: state.isSaving ? null : _editComment,
+          onReact: state.isSaving
+              ? null
+              : context.read<TaskDetailsCubit>().toggleCommentReaction,
         ),
       ),
       const SizedBox(height: 10),
@@ -433,7 +460,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
               ),
       ),
     ];
-    return Stack(
+    final content = Stack(
       children: <Widget>[
         RefreshIndicator.adaptive(
           onRefresh: context.read<TaskDetailsCubit>().refresh,
@@ -460,6 +487,29 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             child: LinearProgressIndicator(minHeight: 2),
           ),
       ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: content),
+          if (docked)
+            Material(
+              key: const Key('discussion-docked'),
+              color: AppColors.of(context).canvas,
+              child: SafeArea(
+                top: false,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                    child: composer,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -502,8 +552,29 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     }
   }
 
+  Future<void> _editComment(TaskCommentModel comment) async {
+    final cubit = context.read<TaskDetailsCubit>();
+    final text = await showAppDialog<String>(
+      context: context,
+      builder: (_) => _CommentEditDialog(text: htmlToPlainText(comment.text)),
+    );
+    if (text != null && mounted && !cubit.isClosed) {
+      await cubit.editComment(comment.id, text);
+    }
+  }
+
+  void _replyToComment(String author) {
+    final draft = _commentController.text;
+    final end = draft.length;
+    final separator = draft.isEmpty || RegExp(r'\s$').hasMatch(draft)
+        ? ''
+        : ' ';
+    _commentController.insertMention(end, end, author, prefix: separator);
+    _discussionFocus.requestFocus();
+  }
+
   Future<void> _sendComment() async {
-    final value = _commentController.text.trim();
+    final value = _commentController.message.trim();
     if (value.isEmpty && _commentFiles.isEmpty) return;
     final cubit = context.read<TaskDetailsCubit>();
     final success = await cubit.addComment(
@@ -879,6 +950,9 @@ class _MetadataCard extends StatelessWidget {
 
 class _ExpandableSection extends StatefulWidget {
   const _ExpandableSection({
+    super.key,
+    this.expanded,
+    this.onExpansionChanged,
     required this.icon,
     required this.title,
     required this.count,
@@ -894,6 +968,8 @@ class _ExpandableSection extends StatefulWidget {
   final double? progress;
   final VoidCallback? onAdd;
   final bool initiallyExpanded;
+  final bool? expanded;
+  final ValueChanged<bool>? onExpansionChanged;
   final Widget child;
 
   @override
@@ -901,7 +977,8 @@ class _ExpandableSection extends StatefulWidget {
 }
 
 class _ExpandableSectionState extends State<_ExpandableSection> {
-  late bool _expanded = widget.initiallyExpanded;
+  late bool _localExpanded = widget.initiallyExpanded;
+  bool get _expanded => widget.expanded ?? _localExpanded;
 
   Widget _progressBar() => ClipRRect(
     borderRadius: BorderRadius.circular(2),
@@ -939,7 +1016,14 @@ class _ExpandableSectionState extends State<_ExpandableSection> {
               expanded: _expanded,
               child: InkWell(
                 key: ValueKey('task-section-${widget.title}'),
-                onTap: () => setState(() => _expanded = !_expanded),
+                onTap: () {
+                  final expanded = !_expanded;
+                  if (widget.onExpansionChanged case final onChanged?) {
+                    onChanged(expanded);
+                  } else {
+                    setState(() => _localExpanded = expanded);
+                  }
+                },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Column(
@@ -1004,7 +1088,7 @@ class _ExpandableSectionState extends State<_ExpandableSection> {
                                 onPressed: widget.onAdd == null
                                     ? null
                                     : () {
-                                        setState(() => _expanded = true);
+                                        setState(() => _localExpanded = true);
                                         widget.onAdd!();
                                       },
                                 icon: const Icon(
@@ -1063,15 +1147,191 @@ class _ExpandableSectionState extends State<_ExpandableSection> {
   }
 }
 
+class _DiscussionController extends TextEditingController {
+  List<TextRange> _mentions = [];
+
+  @override
+  set value(TextEditingValue next) {
+    final before = text;
+    final after = next.text;
+    if (_mentions.isNotEmpty && before != after) {
+      var start = 0;
+      while (start < before.length &&
+          start < after.length &&
+          before.codeUnitAt(start) == after.codeUnitAt(start)) {
+        start++;
+      }
+      var oldEnd = before.length;
+      var newEnd = after.length;
+      while (oldEnd > start &&
+          newEnd > start &&
+          before.codeUnitAt(oldEnd - 1) == after.codeUnitAt(newEnd - 1)) {
+        oldEnd--;
+        newEnd--;
+      }
+      final shift = newEnd - oldEnd;
+      _mentions = [
+        for (final range in _mentions)
+          if (range.end <= start)
+            range
+          else if (range.start >= oldEnd)
+            TextRange(start: range.start + shift, end: range.end + shift),
+      ];
+    }
+    super.value = next;
+  }
+
+  bool hasMentionAt(int offset) =>
+      _mentions.any((range) => range.start == offset);
+
+  void insertMention(int start, int end, String name, {String prefix = ''}) {
+    final tag = '@$name';
+    value = TextEditingValue(
+      text: text.replaceRange(start, end, '$prefix$tag '),
+      selection: TextSelection.collapsed(
+        offset: start + prefix.length + tag.length + 1,
+      ),
+    );
+    _mentions.add(
+      TextRange(
+        start: start + prefix.length,
+        end: start + prefix.length + tag.length,
+      ),
+    );
+    _mentions.sort((a, b) => a.start.compareTo(b.start));
+    notifyListeners();
+  }
+
+  String get message {
+    var result = text;
+    for (final range in _mentions.reversed) {
+      result = result.replaceRange(
+        range.start,
+        range.end,
+        '@[${text.substring(range.start + 1, range.end)}]',
+      );
+    }
+    return result;
+  }
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    if (_mentions.isEmpty || (withComposing && value.isComposingRangeValid)) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    final colors = AppColors.of(context);
+    final children = <TextSpan>[];
+    var offset = 0;
+    for (final range in _mentions) {
+      children.add(TextSpan(text: text.substring(offset, range.start)));
+      children.add(
+        TextSpan(
+          text: range.textInside(text),
+          style: TextStyle(color: colors.accent, fontWeight: FontWeight.w600),
+        ),
+      );
+      offset = range.end;
+    }
+    children.add(TextSpan(text: text.substring(offset)));
+    return TextSpan(style: style, children: children);
+  }
+}
+
 class _Discussion extends StatelessWidget {
   const _Discussion({
     required this.comments,
+    this.currentUserId,
+    required this.onOpenFile,
+    this.onReply,
+    this.currentUserName,
+    this.onEdit,
+    this.onReact,
+  });
+
+  final List<TaskCommentModel> comments;
+  final String? currentUserId;
+  final ValueChanged<TaskFileModel> onOpenFile;
+  final ValueChanged<String>? onReply;
+  final String? currentUserName;
+  final ValueChanged<TaskCommentModel>? onEdit;
+  final Future<bool> Function(String, String)? onReact;
+
+  bool _isMine(TaskCommentModel comment) =>
+      currentUserId?.isNotEmpty == true && comment.authorId == currentUserId;
+
+  bool _sameAuthor(TaskCommentModel first, TaskCommentModel second) =>
+      first.authorId?.isNotEmpty == true && first.authorId == second.authorId;
+
+  @override
+  Widget build(BuildContext context) {
+    if (comments.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: _EmptyText(tr(context, 'Комментариев пока нет.')),
+      );
+    }
+
+    final media = MediaQuery.of(context);
+    final availableHeight = media.size.height - media.viewInsets.bottom;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: (availableHeight * .52).clamp(120.0, 420.0),
+      ),
+      child: ListView.builder(
+        key: const PageStorageKey('discussion-messages'),
+        primary: false,
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        itemCount: comments.length,
+        itemBuilder: (context, index) {
+          final comment = comments[index];
+          return _CommentBubble(
+            comment: comment,
+            startsGroup:
+                index == 0 || !_sameAuthor(comments[index - 1], comment),
+            endsGroup:
+                index == comments.length - 1 ||
+                !_sameAuthor(comment, comments[index + 1]),
+            onOpenFile: onOpenFile,
+            isMine: _isMine(comment),
+            currentUserName: currentUserName,
+            onEdit: onEdit != null && _isMine(comment) && !comment.isEdited
+                ? () => onEdit?.call(comment)
+                : null,
+            onReact:
+                onReact == null || currentUserName?.trim().isNotEmpty != true
+                ? null
+                : (emoji) => onReact?.call(comment.id, emoji),
+            onReply:
+                onReply == null ||
+                    _isMine(comment) ||
+                    comment.author.trim().isEmpty ||
+                    comment.author.contains(']') ||
+                    comment.author == 'Удалённый пользователь'
+                ? null
+                : () => onReply?.call(comment.author.trim()),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DiscussionComposer extends StatelessWidget {
+  const _DiscussionComposer({
     required this.controller,
     required this.inputKey,
     required this.focusNode,
     required this.isSending,
     required this.onSend,
-    this.currentUserId,
     required this.draftFiles,
     required this.onAttach,
     required this.onRemove,
@@ -1081,34 +1341,34 @@ class _Discussion extends StatelessWidget {
   final VoidCallback onAttach;
   final ValueChanged<TaskFileModel> onRemove, onOpenFile;
 
-  final List<TaskCommentModel> comments;
-  final TextEditingController controller;
+  final _DiscussionController controller;
   final GlobalKey inputKey;
   final FocusNode focusNode;
   final bool isSending;
   final VoidCallback onSend;
-  final String? currentUserId;
 
   @override
   Widget build(BuildContext context) {
+    const controlHeight = 54.0;
+    final colors = AppColors.of(context);
+    final highContrast = MediaQuery.highContrastOf(context);
+    final glass = defaultTargetPlatform == TargetPlatform.iOS && !highContrast;
+
+    Widget glassSurface(Widget child, {Color? tint, bool circular = false}) {
+      if (!glass) return child;
+      return LiquidGlassContainer(
+        shape: circular
+            ? const LiquidGlassShape.circle()
+            : const LiquidGlassShape.rect(cornerRadius: 27),
+        tint: tint,
+        child: child,
+      );
+    }
+
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (comments.isEmpty)
-          Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: _EmptyText(tr(context, 'Комментариев пока нет.')),
-          )
-        else
-          for (final comment in comments)
-            _CommentBubble(
-              comment: comment,
-              onOpenFile: onOpenFile,
-              isMine:
-                  currentUserId != null &&
-                  currentUserId!.isNotEmpty &&
-                  comment.authorId == currentUserId,
-            ),
         if (draftFiles.isNotEmpty)
           Wrap(
             spacing: 6,
@@ -1121,85 +1381,216 @@ class _Discussion extends StatelessWidget {
                 ),
             ],
           ),
-        Container(
+        Column(
           key: const Key('discussion_composer'),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.sm,
-            AppSpacing.xs,
-            AppSpacing.sm,
-            AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(
-              color: Theme.of(context).colorScheme.outlineVariant,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, value, _) {
+                final cursor = value.selection.extentOffset;
+                if (isSending || cursor < 0 || cursor > value.text.length) {
+                  return const SizedBox.shrink();
+                }
+                final match = RegExp(
+                  r'(^|[\s(])@([^@\s\[\]]*)$',
+                ).firstMatch(value.text.substring(0, cursor));
+                if (match == null) return const SizedBox.shrink();
+                final start = match.start + match.group(1)!.length;
+                if (controller.hasMentionAt(start)) {
+                  return const SizedBox.shrink();
+                }
+                return _DiscussionMentions(
+                  query: match.group(2)!,
+                  onSelected: (name) {
+                    if (controller.value != value) return;
+                    controller.insertMention(start, cursor, name);
+                    focusNode.requestFocus();
+                  },
+                );
+              },
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              KeyedSubtree(
-                key: inputKey,
-                child: TextField(
-                  key: const Key('discussion_input'),
-                  controller: controller,
-                  focusNode: focusNode,
-                  enabled: !isSending,
-                  minLines: 1,
-                  maxLines: 4,
-                  style: AppTypography.body(context),
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    hintText: tr(context, 'Написать комментарий…'),
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: AppSpacing.smMd,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                glassSurface(
+                  IconButton(
+                    key: const Key('discussion_attach'),
+                    tooltip: tr(context, 'Прикрепить файлы к комментарию'),
+                    onPressed: isSending ? null : onAttach,
+                    icon: const Icon(LucideIcons.plus, size: 23),
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size.square(controlHeight),
+                      foregroundColor: colors.ink,
+                      backgroundColor: glass
+                          ? Colors.transparent
+                          : colors.badgeSurface,
+                    ),
+                  ),
+                  circular: true,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: glassSurface(
+                    KeyedSubtree(
+                      key: inputKey,
+                      child: TextField(
+                        key: const Key('discussion_input'),
+                        contextMenuBuilder: (_, editable) =>
+                            AdaptiveTextSelectionToolbar.editableText(
+                              editableTextState: editable,
+                            ),
+                        controller: controller,
+                        focusNode: focusNode,
+                        enabled: !isSending,
+                        minLines: 1,
+                        maxLines: 4,
+                        style: AppTypography.body(context),
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          hintText: tr(context, 'Написать комментарий…'),
+                          filled: !glass,
+                          fillColor: colors.badgeSurface,
+                          isDense: true,
+                          constraints: const BoxConstraints(
+                            minHeight: controlHeight,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(27),
+                            borderSide: highContrast
+                                ? BorderSide(color: colors.ink)
+                                : BorderSide.none,
+                          ),
+                          focusedBorder: const OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(27)),
+                            borderSide: BorderSide.none,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 16,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Row(
-                children: [
+                const SizedBox(width: 8),
+                glassSurface(
                   IconButton(
-                    key: const Key('discussion_attach'),
-                    constraints: const BoxConstraints.tightFor(
-                      width: AppSpacing.touchTarget,
-                      height: AppSpacing.touchTarget,
-                    ),
-                    tooltip: tr(context, 'Прикрепить файлы к комментарию'),
-                    onPressed: isSending ? null : onAttach,
-                    icon: const Icon(
-                      LucideIcons.plus,
-                      size: AppIconSizes.standard,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton.filled(
                     key: const Key('discussion_send'),
-                    constraints: const BoxConstraints.tightFor(
-                      width: AppSpacing.touchTarget,
-                      height: AppSpacing.touchTarget,
-                    ),
                     tooltip: tr(context, 'Отправить'),
                     onPressed: isSending ? null : onSend,
-                    icon: Icon(
-                      LucideIcons.send,
-                      size: AppIconSizes.standard,
-                      color: AppColors.of(context).onAccent,
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size.square(controlHeight),
+                      backgroundColor: glass
+                          ? Colors.transparent
+                          : colors.accent,
+                      foregroundColor: glass ? colors.ink : colors.onAccent,
                     ),
+                    icon: const Icon(LucideIcons.arrowUp, size: 23),
                   ),
-                ],
-              ),
-            ],
-          ),
+                  tint: colors.accent.withValues(alpha: .22),
+                  circular: true,
+                ),
+              ],
+            ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+class _DiscussionMentions extends StatefulWidget {
+  const _DiscussionMentions({required this.query, required this.onSelected});
+
+  final String query;
+  final ValueChanged<String> onSelected;
+
+  @override
+  State<_DiscussionMentions> createState() => _DiscussionMentionsState();
+}
+
+class _DiscussionMentionsState extends State<_DiscussionMentions> {
+  late Future<List<TaskAssigneeModel>> _people;
+
+  @override
+  void initState() {
+    super.initState();
+    _people = context.read<TaskDetailsCubit>().getAssigneeCandidates();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return FutureBuilder<List<TaskAssigneeModel>>(
+      future: _people,
+      builder: (context, snapshot) {
+        final query = widget.query.toLowerCase();
+        final names = <String>{};
+        final matches = [
+          if ('все'.contains(query))
+            const TaskAssigneeModel(userId: '', name: 'все'),
+          for (final person in snapshot.data ?? const <TaskAssigneeModel>[])
+            if (person.name.trim().isNotEmpty &&
+                !person.name.contains(']') &&
+                person.name.toLowerCase().contains(query) &&
+                names.add(person.name.toLowerCase()))
+              person,
+        ].take(6).toList();
+        if (matches.isEmpty &&
+            snapshot.connectionState == ConnectionState.done &&
+            !snapshot.hasError) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Material(
+            color: colors.subtleSurface,
+            borderRadius: BorderRadius.circular(20),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 192),
+              child: ListView(
+                key: const Key('discussion-mentions'),
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final person in matches)
+                    ListTile(
+                      minTileHeight: 44,
+                      leading: person.userId.isEmpty
+                          ? const Icon(LucideIcons.users)
+                          : UserAvatar(
+                              size: 28,
+                              userId: person.userId,
+                              name: person.name,
+                              avatarUrl: person.avatarUrl,
+                            ),
+                      title: Text(
+                        person.userId.isEmpty
+                            ? tr(context, 'Все участники')
+                            : person.name,
+                      ),
+                      onTap: () => widget.onSelected(person.name.trim()),
+                    ),
+                  if (snapshot.connectionState == ConnectionState.waiting)
+                    const LinearProgressIndicator(),
+                  if (snapshot.hasError)
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _people = context
+                            .read<TaskDetailsCubit>()
+                            .getAssigneeCandidates();
+                      }),
+                      child: Text(tr(context, 'Повторить')),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1208,93 +1599,349 @@ class _CommentBubble extends StatelessWidget {
   const _CommentBubble({
     required this.comment,
     required this.isMine,
+    required this.startsGroup,
+    required this.endsGroup,
     required this.onOpenFile,
+    this.onReply,
+    this.currentUserName,
+    this.onEdit,
+    this.onReact,
   });
   final ValueChanged<TaskFileModel> onOpenFile;
+  final VoidCallback? onReply, onEdit;
+  final String? currentUserName;
+  final ValueChanged<String>? onReact;
+
+  Future<void> _showActions(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    final overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
+    final target = context.findRenderObject()! as RenderBox;
+    final anchor =
+        target.localToGlobal(Offset.zero, ancestor: overlay) & target.size;
+    final canEdit =
+        onEdit != null && comment.withinActionWindow(DateTime.now());
+    final canReact = onReact != null && !comment.isDeleted;
+    final text = htmlToPlainText(comment.text).trim();
+    final actions = [
+      if (onReply != null) ('reply', LucideIcons.reply, 'Ответить'),
+      if (text.isNotEmpty) ('copy', LucideIcons.copy, 'Копировать'),
+      if (canEdit) ('edit', LucideIcons.pencil, 'Редактировать'),
+    ];
+    if (actions.isEmpty && !canReact) return;
+
+    const quickEmojis = ['👍', '❤', '😂', '😮', '😢', '🙏', '👏'];
+    final messageTextStyle = DefaultTextStyle.of(context).style;
+    final action = await showGeneralDialog<String>(
+      context: context,
+      useRootNavigator: false,
+      requestFocus: false,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black.withValues(alpha: .16),
+      transitionDuration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 160),
+      transitionBuilder: (_, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+      pageBuilder: (menuContext, _, _) {
+        final media = MediaQuery.of(menuContext);
+        final colors = AppColors.of(menuContext);
+        final glass = !media.highContrast;
+        final safeTop = overlay.globalToLocal(Offset(0, media.padding.top)).dy;
+        final safeBottom = overlay
+            .globalToLocal(
+              Offset(
+                0,
+                media.size.height -
+                    media.viewInsets.bottom -
+                    media.padding.bottom,
+              ),
+            )
+            .dy;
+        final top = safeTop.clamp(0.0, overlay.size.height);
+        final bottom = safeBottom.clamp(top, overlay.size.height);
+        final alignment = isMine ? Alignment.centerRight : Alignment.centerLeft;
+        final crossAlignment = isMine
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start;
+
+        Widget surface(double radius, Widget child) {
+          final borderRadius = BorderRadius.circular(radius);
+          final dark = Theme.of(menuContext).brightness == Brightness.dark;
+          final content = Material(
+            type: MaterialType.transparency,
+            child: child,
+          );
+          if (!glass) {
+            return Material(
+              color: colors.canvas,
+              borderRadius: borderRadius,
+              clipBehavior: Clip.antiAlias,
+              child: child,
+            );
+          }
+
+          final tint = colors.canvas.withValues(alpha: dark ? .52 : .55);
+          final highlight = Colors.white.withValues(alpha: dark ? .17 : .50);
+          final backdrop = BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: ColoredBox(color: tint, child: content),
+          );
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: borderRadius,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? .23 : .12),
+                  blurRadius: 18,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: borderRadius,
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: borderRadius,
+                  border: Border.all(color: highlight, width: .8),
+                ),
+                child: backdrop,
+              ),
+            ),
+          );
+        }
+
+        return Stack(
+          children: [
+            Positioned.fill(
+              top: top,
+              bottom: overlay.size.height - bottom,
+              left: 12,
+              right: 12,
+              child: CustomSingleChildLayout(
+                delegate: _CommentMenuLayout(
+                  preferredY: anchor.top - top - (canReact ? 62 : 0),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final inset = isMine
+                        ? overlay.size.width - anchor.right - 12
+                        : anchor.left - 12;
+                    final messageInset = inset.clamp(0.0, constraints.maxWidth);
+                    final width = (constraints.maxWidth - messageInset).clamp(
+                      0.0,
+                      anchor.width,
+                    );
+                    final trayWidth = constraints.maxWidth.clamp(0.0, 352.0);
+                    final quickCount = ((trayWidth / 44).floor() - 1).clamp(
+                      0,
+                      7,
+                    );
+                    return SingleChildScrollView(
+                      primary: false,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: crossAlignment,
+                        children: [
+                          if (canReact) ...[
+                            surface(
+                              28,
+                              SizedBox(
+                                key: const Key('comment-reaction-tray'),
+                                width: trayWidth,
+                                height: 54,
+                                child: Row(
+                                  children: [
+                                    for (final emoji in quickEmojis.take(
+                                      quickCount,
+                                    ))
+                                      Expanded(
+                                        child: IconButton(
+                                          tooltip: emoji,
+                                          onPressed: () => navigator.pop(emoji),
+                                          icon: ReactionEmoji(emoji, size: 28),
+                                        ),
+                                      ),
+                                    Expanded(
+                                      child: IconButton(
+                                        tooltip: tr(menuContext, 'Ещё'),
+                                        padding: EdgeInsets.zero,
+                                        onPressed: () => navigator.pop('more'),
+                                        icon: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: colors.accent.withValues(
+                                              alpha: .13,
+                                            ),
+                                          ),
+                                          child: const SizedBox.square(
+                                            dimension: 34,
+                                            child: Icon(
+                                              LucideIcons.plus,
+                                              size: 18,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          Align(
+                            alignment: alignment,
+                            child: Padding(
+                              padding: isMine
+                                  ? EdgeInsets.only(right: messageInset)
+                                  : EdgeInsets.only(left: messageInset),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: constraints.maxHeight * .48,
+                                ),
+                                child: SingleChildScrollView(
+                                  primary: false,
+                                  child: SizedBox(
+                                    width: width,
+                                    child: IgnorePointer(
+                                      child: Material(
+                                        type: MaterialType.transparency,
+                                        child: DefaultTextStyle(
+                                          style: messageTextStyle,
+                                          child: Builder(
+                                            builder: (context) =>
+                                                _bubbleContent(
+                                                  context,
+                                                  preview: true,
+                                                ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (actions.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            surface(
+                              24,
+                              SizedBox(
+                                key: const Key('comment-context-actions'),
+                                width: 244,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final (value, icon, label) in actions)
+                                      InkWell(
+                                        onTap: () => navigator.pop(value),
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            minHeight: 48,
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 16,
+                                              vertical: 10,
+                                            ),
+                                            child: _CommentMenuLabel(
+                                              icon: icon,
+                                              label: tr(menuContext, label),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case 'reply':
+        onReply?.call();
+      case 'copy':
+        await Clipboard.setData(
+          ClipboardData(
+            text: text.replaceAllMapped(
+              RegExp(r'@\[([^\]\n]+)\]'),
+              (match) => '@${match.group(1)}',
+            ),
+          ),
+        );
+      case 'edit':
+        onEdit?.call();
+      case 'more':
+        final emoji = await showModalBottomSheet<String>(
+          context: context,
+          useSafeArea: true,
+          isScrollControlled: true,
+          showDragHandle: false,
+          backgroundColor: Colors.transparent,
+          barrierColor: Colors.black.withValues(alpha: .22),
+          builder: (_) => const TaskReactionPicker(),
+        );
+        if (context.mounted && emoji != null) {
+          onReact?.call(emoji);
+          await TaskReactionPicker.remember(emoji);
+        }
+      default:
+        onReact?.call(action);
+        await TaskReactionPicker.remember(action);
+    }
+  }
 
   final TaskCommentModel comment;
-  final bool isMine;
+  final bool isMine, startsGroup, endsGroup;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
+    padding: EdgeInsets.only(bottom: endsGroup ? 12 : 3),
     child: LayoutBuilder(
       builder: (context, constraints) => Align(
         key: ValueKey('comment-alignment-${comment.id}'),
         alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.88),
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.86),
           child: Row(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               if (!isMine) ...[
-                UserAvatar(
-                  size: 30,
-                  userId: comment.authorId,
-                  name: comment.author,
-                  avatarUrl:
-                      (comment.raw['authorAvatarUrl'] ??
-                              comment.raw['avatarUrl'])
-                          as String?,
-                ),
-                const SizedBox(width: 8),
+                if (endsGroup)
+                  UserAvatar(
+                    size: 30,
+                    userId: comment.authorId,
+                    name: comment.author,
+                    avatarUrl:
+                        (comment.raw['authorAvatarUrl'] ??
+                                comment.raw['avatarUrl'])
+                            as String?,
+                  )
+                else
+                  const SizedBox(width: 30),
+                const SizedBox(width: 6),
               ],
               Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isMine
-                        ? AppColors.of(context).outgoingMessage
-                        : AppColors.of(context).subtleSurface,
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(14),
-                      topRight: const Radius.circular(14),
-                      bottomLeft: Radius.circular(isMine ? 14 : 4),
-                      bottomRight: Radius.circular(isMine ? 4 : 14),
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isMine ? tr(context, 'Вы') : comment.author,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.of(context).accent,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      if (htmlToPlainText(comment.text).trim().isNotEmpty)
-                        Text(
-                          htmlToPlainText(comment.text),
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.4,
-                            color: AppColors.of(context).ink,
-                          ),
-                        ),
-                      for (final file in comment.files)
-                        TaskCommentAttachment(
-                          file: file,
-                          onOpen: () => onOpenFile(file),
-                        ),
-                      if (_commentTime(comment.time).isNotEmpty) ...[
-                        const SizedBox(height: 5),
-                        Text(
-                          _commentTime(comment.time),
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.of(context).muted,
-                          ),
-                        ),
-                      ],
-                    ],
+                child: Builder(
+                  builder: (bubbleContext) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onLongPress: () => _showActions(bubbleContext),
+                    child: _bubbleContent(bubbleContext),
                   ),
                 ),
               ),
@@ -1303,6 +1950,273 @@ class _CommentBubble extends StatelessWidget {
         ),
       ),
     ),
+  );
+
+  Widget _bubbleContent(BuildContext context, {bool preview = false}) {
+    final reactions = comment.reactions;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: isMine
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        _messageSurface(context, preview: preview),
+        if (reactions.isNotEmpty)
+          Transform.translate(
+            offset: const Offset(0, -5),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Wrap(
+                alignment: isMine ? WrapAlignment.end : WrapAlignment.start,
+                spacing: -3,
+                runSpacing: 4,
+                children: [
+                  for (final reaction in reactions)
+                    _CommentReaction(
+                      emoji: reaction['emoji'] as String,
+                      count: int.tryParse('${reaction['count']}') ?? 1,
+                      selected:
+                          reaction['authors'] is List &&
+                          (reaction['authors'] as List).contains(
+                            currentUserName?.trim(),
+                          ),
+                      onTap: preview || onReact == null || comment.isDeleted
+                          ? null
+                          : () => onReact?.call(reaction['emoji'] as String),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _messageSurface(BuildContext context, {required bool preview}) =>
+      Container(
+        key: ValueKey(
+          preview
+              ? 'comment-preview-${comment.id}'
+              : 'comment-bubble-${comment.id}',
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+        decoration: BoxDecoration(
+          color: isMine
+              ? AppColors.of(context).outgoingMessage
+              : AppColors.of(context).subtleSurface,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(20),
+            topRight: const Radius.circular(20),
+            bottomLeft: Radius.circular(!isMine && endsGroup ? 6 : 20),
+            bottomRight: Radius.circular(isMine && endsGroup ? 6 : 20),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!isMine && startsGroup && comment.author.trim().isNotEmpty) ...[
+              Text(
+                comment.author,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.of(context).accent,
+                ),
+              ),
+              const SizedBox(height: 3),
+            ],
+            if (htmlToPlainText(comment.text).trim().isNotEmpty)
+              Text.rich(
+                TextSpan(
+                  children: [
+                    for (final part in RegExp(
+                      r'@\[([^\]\n]+)\]|[^@]+|@',
+                    ).allMatches(htmlToPlainText(comment.text)))
+                      if (part.group(1) case final name?)
+                        TextSpan(
+                          text: '@$name',
+                          style: TextStyle(
+                            color: AppColors.of(context).accent,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        )
+                      else
+                        TextSpan(text: part.group(0)),
+                  ],
+                ),
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.35,
+                  color: AppColors.of(context).ink,
+                ),
+              ),
+            for (final file in comment.files)
+              TaskCommentAttachment(file: file, onOpen: () => onOpenFile(file)),
+            if (_commentTime(comment.time).isNotEmpty) ...[
+              const SizedBox(height: 5),
+              Text(
+                _commentTime(comment.time),
+                style: TextStyle(
+                  fontSize: 10,
+                  color: AppColors.of(context).muted,
+                ),
+              ),
+            ],
+            if (comment.isEdited)
+              Text(
+                tr(context, 'изменено'),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+          ],
+        ),
+      );
+}
+
+class _CommentReaction extends StatelessWidget {
+  const _CommentReaction({
+    required this.emoji,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String emoji;
+  final int count;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Semantics(
+      button: onTap != null,
+      selected: selected,
+      child: Material(
+        color: Color.alphaBlend(
+          colors.ink.withValues(alpha: selected ? .11 : .045),
+          colors.canvas,
+        ),
+        elevation: 1,
+        shadowColor: colors.ink.withValues(alpha: .10),
+        surfaceTintColor: Colors.transparent,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('comment-reaction-$emoji'),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 24),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ReactionEmoji(emoji, size: 18),
+                  if (count > 1) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      '$count',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: colors.ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CommentMenuLayout extends SingleChildLayoutDelegate {
+  const _CommentMenuLayout({required this.preferredY});
+
+  final double preferredY;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) =>
+      Offset(0, preferredY.clamp(0.0, size.height - childSize.height));
+
+  @override
+  bool shouldRelayout(_CommentMenuLayout oldDelegate) =>
+      preferredY != oldDelegate.preferredY;
+}
+
+class _CommentMenuLabel extends StatelessWidget {
+  const _CommentMenuLabel({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 19),
+      const SizedBox(width: 12),
+      Flexible(child: Text(label)),
+    ],
+  );
+}
+
+class _CommentEditDialog extends StatefulWidget {
+  const _CommentEditDialog({required this.text});
+
+  final String text;
+
+  @override
+  State<_CommentEditDialog> createState() => _CommentEditDialogState();
+}
+
+class _CommentEditDialogState extends State<_CommentEditDialog> {
+  late final _controller = TextEditingController(text: widget.text);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppDialog(
+    title: Text(tr(context, 'Редактировать')),
+    content: TextField(
+      key: const Key('comment-edit-input'),
+      controller: _controller,
+      autofocus: true,
+      minLines: 1,
+      maxLines: 5,
+      contextMenuBuilder: (_, editable) =>
+          AdaptiveTextSelectionToolbar.editableText(
+            editableTextState: editable,
+          ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(tr(context, 'Отмена')),
+      ),
+      ValueListenableBuilder(
+        valueListenable: _controller,
+        builder: (context, value, _) => FilledButton(
+          onPressed:
+              value.text.trim().isEmpty ||
+                  value.text.trim() == widget.text.trim()
+              ? null
+              : () => Navigator.pop(context, value.text),
+          child: Text(tr(context, 'Сохранить')),
+        ),
+      ),
+    ],
   );
 }
 

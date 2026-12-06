@@ -87,3 +87,11 @@ class ChatException implements Exception {
 
 typedef OpenWorkspaceChat =
     (ChatRepository, Future<void> Function()) Function(String workspaceId);
+
+typedef ContactBlockStatus = ({bool blockedByMe, bool canInteract});
+
+abstract interface class ContactBlockRepository {
+  Future<ContactBlockStatus> contactBlock(String peerId);
+  Future<ContactBlockStatus> setContactBlock(String peerId, bool blocked);
+  Future<void> deleteMessageForEveryone(String messageId);
+}

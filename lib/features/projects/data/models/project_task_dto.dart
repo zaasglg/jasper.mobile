@@ -32,6 +32,7 @@ class ProjectTaskDto extends Equatable {
     this.resources,
     this.checklistCompleted = 0,
     this.checklistTotal = 0,
+    this.creator,
     this.assignees = const <TaskAssigneeDto>[],
     this.epics = const <TaskEpicDto>[],
     this.labels = const <TaskLabelDto>[],
@@ -85,6 +86,7 @@ class ProjectTaskDto extends Equatable {
           : null,
       checklistCompleted: _checklistCompleted(json),
       checklistTotal: _checklistTotal(json),
+      creator: _parseCreator(json),
       assignees: _parseAssignees(json['assignees']),
       epics: _parseEpics(json['epics']),
       labels: _parseLabels(json),
@@ -115,6 +117,7 @@ class ProjectTaskDto extends Equatable {
 
   final int checklistCompleted;
   final int checklistTotal;
+  final TaskAssigneeDto? creator;
   final List<TaskAssigneeDto> assignees;
   final List<TaskEpicDto> epics;
   final List<TaskLabelDto> labels;
@@ -260,6 +263,20 @@ class ProjectTaskDto extends Equatable {
     return parsed;
   }
 
+  static TaskAssigneeDto? _parseCreator(Map<String, dynamic> json) {
+    final creator = json['createdBy'];
+    final id = _optionalString(
+      creator is Map
+          ? creator['id'] ?? json['createdById']
+          : json['createdById'] ?? creator,
+    );
+    if (id == null) return null;
+    return TaskAssigneeDto.fromJson({
+      'userId': id,
+      if (creator is Map) 'user': creator,
+    });
+  }
+
   static List<TaskAssigneeDto> _parseAssignees(dynamic value) {
     if (value is! List) return const <TaskAssigneeDto>[];
     return value
@@ -303,6 +320,8 @@ class ProjectTaskDto extends Equatable {
       'resources': resources!.map((r) => r.toJson()).toList(growable: false),
     'checklistCompleted': checklistCompleted,
     'checklistTotal': checklistTotal,
+    if (creator case final person?)
+      'createdBy': {'id': person.userId, 'name': person.name},
     'assignees': assignees.map((item) => item.toJson()).toList(growable: false),
     'epics': epics.map((item) => item.toJson()).toList(growable: false),
     'labels': labels.map((item) => item.toJson()).toList(growable: false),
@@ -332,6 +351,7 @@ class ProjectTaskDto extends Equatable {
     List<TaskResourceModel>? resources,
     int? checklistCompleted,
     int? checklistTotal,
+    TaskAssigneeDto? creator,
     List<TaskAssigneeDto>? assignees,
     List<TaskEpicDto>? epics,
     List<TaskLabelDto>? labels,
@@ -360,6 +380,7 @@ class ProjectTaskDto extends Equatable {
       resources: resources ?? this.resources,
       checklistCompleted: checklistCompleted ?? this.checklistCompleted,
       checklistTotal: checklistTotal ?? this.checklistTotal,
+      creator: creator ?? this.creator,
       assignees: assignees ?? this.assignees,
       epics: epics ?? this.epics,
       labels: labels ?? this.labels,
@@ -391,6 +412,7 @@ class ProjectTaskDto extends Equatable {
     resources,
     checklistCompleted,
     checklistTotal,
+    creator,
     assignees,
     epics,
     labels,
@@ -422,6 +444,9 @@ class ProjectTaskDto extends Equatable {
     resources: entity.resources,
     checklistCompleted: entity.checklistCompleted,
     checklistTotal: entity.checklistTotal,
+    creator: entity.creator == null
+        ? null
+        : TaskAssigneeDto.fromEntity(entity.creator!),
     assignees: entity.assignees
         .map(TaskAssigneeDto.fromEntity)
         .toList(growable: false),
@@ -454,6 +479,7 @@ class ProjectTaskDto extends Equatable {
     resources: resources,
     checklistCompleted: checklistCompleted,
     checklistTotal: checklistTotal,
+    creator: creator?.toEntity(),
     assignees: assignees.map((e) => e.toEntity()).toList(growable: false),
     epics: epics.map((e) => e.toEntity()).toList(growable: false),
     labels: labels.map((e) => e.toEntity()).toList(growable: false),

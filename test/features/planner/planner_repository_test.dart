@@ -1,3 +1,4 @@
+import 'package:jospar/features/planner/domain/entities/planner_checklist_source.dart';
 import 'package:jospar/features/assistant/data/services/assistant_task_changes.dart';
 import 'package:jospar/features/projects/domain/entities/project_task_model.dart';
 import 'dart:convert';
@@ -10,6 +11,42 @@ import 'package:jospar/features/planner/domain/repositories/planner_repository.d
 import 'package:jospar/features/planner/presentation/cubit/planner_cubit.dart';
 
 void main() {
+  test(
+    'checklist planning creates a personal entry with the source section',
+    () async {
+      final adapter = _Adapter();
+      final repo = PlannerRepositoryImpl(Dio()..httpClientAdapter = adapter);
+      await repo.addChecklistItem(
+        source: const PlannerChecklistSource(
+          taskId: 'task',
+          projectId: 'project',
+          checklistId: 'list',
+          itemId: 'item',
+          sectionId: 'section',
+        ),
+        text: 'Проверить релиз',
+        scheduledAt: DateTime.utc(2026, 10, 10, 4),
+      );
+      final request = adapter.requests.single;
+      expect(request.path, 'project-planner/account/tasks');
+      expect(request.data, {
+        'title': 'Проверить релиз',
+        'description': 'Проверить релиз',
+        'scheduledAt': '2026-10-10T04:00:00.000Z',
+        'hasTime': true,
+        'durationMinutes': 30,
+        'icon': 'checklist',
+        'checklistSource': {
+          'taskId': 'task',
+          'projectId': 'project',
+          'checklistId': 'list',
+          'itemId': 'item',
+          'sectionId': 'section',
+        },
+      });
+    },
+  );
+
   test('completion uses the same endpoints and payloads as the web', () async {
     final adapter = _Adapter();
     final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/'))

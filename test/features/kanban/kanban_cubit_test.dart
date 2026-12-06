@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/features/kanban/domain/entities/kanban_board_data.dart';
+import 'package:jospar/features/kanban/domain/entities/project_task_filters.dart';
 import 'package:jospar/features/kanban/domain/repositories/kanban_repository.dart';
 import 'package:jospar/features/kanban/presentation/cubit/kanban_cubit.dart';
 import 'package:jospar/features/kanban/presentation/cubit/kanban_state.dart';
@@ -23,6 +24,22 @@ void main() {
     id: 'task',
     projectId: 'project',
     status: 'TODO',
+  );
+
+  test(
+    'task filters survive refresh but do not follow another project',
+    () async {
+      final cubit = KanbanCubit(_RaceRepository());
+      addTearDown(cubit.close);
+      await cubit.load('project');
+      cubit.setFilters(const ProjectTaskFilters(noDeadline: true));
+      cubit.setEpicFilter({'epic'});
+      await cubit.load('project', refresh: true);
+      expect(cubit.state.filters.noDeadline, isTrue);
+      expect(cubit.state.epicFilterIds, {'epic'});
+      await cubit.load('other');
+      expect(cubit.state.filters.isActive, isFalse);
+    },
   );
 
   test('late board response cannot undo a move or clear its lock', () async {

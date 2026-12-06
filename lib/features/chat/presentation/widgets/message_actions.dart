@@ -20,6 +20,23 @@ Future<void> showMessageActions(
   bool isMine,
 ) async {
   final cubit = context.read<ConversationCubit>();
+  if (cubit.contactBlocked) {
+    if (!isMine) return;
+    final confirmed = await showAppConfirmation(
+      context,
+      tr(context, 'Удалить сообщение?'),
+      tr(context, 'Сообщение исчезнет из чата без возможности восстановления.'),
+      confirmLabel: 'Удалить',
+      destructive: true,
+    );
+    if (confirmed &&
+        context.mounted &&
+        !cubit.isClosed &&
+        cubit.contactBlocked) {
+      await cubit.messageAction(message.id, 'delete');
+    }
+    return;
+  }
   FocusManager.instance.primaryFocus?.unfocus();
   final box = context.findRenderObject();
   final anchor = box is RenderBox && box.hasSize

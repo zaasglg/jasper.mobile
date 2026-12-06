@@ -36,6 +36,8 @@ import '../../../planner/presentation/screens/planner_screen.dart';
 import 'task_card.dart';
 import '../cubit/kanban_cubit.dart';
 import '../cubit/kanban_state.dart';
+import '../../domain/entities/project_task_filters.dart';
+import 'project_task_filter_sheet.dart';
 
 typedef _ColumnDrop = ({String columnId, String? beforeTaskId, double markerY});
 
@@ -57,7 +59,47 @@ class KanbanBoard extends StatefulWidget {
 class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
   void showCardView() => _showCardView();
 
-  void showCreateColumn() => _showCreateColumn(context);
+  Future<void> showTaskFilters() async {
+    final cubit = context.read<KanbanCubit>();
+    final projectId = widget.project.id;
+    final session = authSession.generation;
+    var userId = _currentUserId;
+    if (userId == null && sl.isRegistered<CardViewStorage>()) {
+      try {
+        userId = await sl<CardViewStorage>().currentUserId();
+      } catch (_) {}
+    }
+    if (!mounted ||
+        cubit.isClosed ||
+        cubit.state.projectId != projectId ||
+        session != authSession.generation) {
+      return;
+    }
+    if (userId != _currentUserId) setState(() => _currentUserId = userId);
+    final repository = sl.isRegistered<TaskDetailsRepository>()
+        ? sl<TaskDetailsRepository>()
+        : null;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.of(context).canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      ),
+      builder: (_) => BlocProvider.value(
+        value: cubit,
+        child: ProjectTaskFilterSheet(
+          projectId: projectId,
+          userId: userId,
+          loadEpics: repository is TaskExtrasRepository
+              ? () => (repository as TaskExtrasRepository).getEpics(projectId)
+              : null,
+        ),
+      ),
+    );
+  }
 
   Timer? _cardViewRefresh;
   static const double _columnViewportFraction = 0.82;
@@ -488,10 +530,15 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
         try {
           if (_wideLayout && _wideController.hasClients) {
             final scroll = _wideController.position;
+            final taskColumnEnd =
+                (scroll.maxScrollExtent - BoardStyle.columnWidth).clamp(
+                  scroll.minScrollExtent,
+                  scroll.maxScrollExtent,
+                );
             final next =
                 (scroll.pixels + _edgeDirection * BoardStyle.columnWidth).clamp(
                   scroll.minScrollExtent,
-                  scroll.maxScrollExtent,
+                  taskColumnEnd,
                 );
             if (next != scroll.pixels) {
               advanced = true;
@@ -727,8 +774,8 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
                         child: Opacity(
                           opacity: _draggedTask == null ? 1 : 0,
                           child: _BoardToolbar(
-                            onAddColumn: () => _showCreateColumn(context),
                             onCardView: _showCardView,
+                            onFilters: showTaskFilters,
                           ),
                         ),
                       ),
@@ -844,6 +891,37 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
       );
     }
     Widget columnBuilder(BuildContext context, int index) {
+      if (index == state.columns.length) {
+        final colors = AppColors.of(context);
+        return Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: _columnHorizontalInset,
+          ),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('board-add-column'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: colors.ink,
+                  backgroundColor: colors.subtleSurface,
+                  minimumSize: const Size(0, 52),
+                  side: BorderSide(color: colors.border),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                onPressed: _draggedTask == null
+                    ? () => _showCreateColumn(context)
+                    : null,
+                icon: const Icon(LucideIcons.plus, size: BoardStyle.iconSize),
+                label: Text(tr(context, 'Добавить колонку')),
+              ),
+            ),
+          ),
+        );
+      }
       final column = state.columns[index];
       return Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -872,14 +950,12 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
               _cardView.shows(CardField.completed) &&
               state.search.trim().isEmpty &&
               state.priorityFilter == null &&
-              state.epicFilterIds.isEmpty,
+              !state.filters.isActive,
           cardView: _cardView,
           currentUserId: _currentUserId,
           tasks: state
-              .tasksFor(column)
-              .where(
-                (task) => _cardView.shows(CardField.completed) || !task.isDone,
-              )
+              .tasksFor(column, userId: _currentUserId)
+              .where((task) => _showsTask(task, state))
               .toList(),
           onAddTask: (title) => context.read<KanbanCubit>().createTask(
             column.statusMap,
@@ -911,7 +987,7 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
             scrollDirection: Axis.horizontal,
             controller: _wideController,
             itemExtent: BoardStyle.columnWidth,
-            itemCount: state.columns.length,
+            itemCount: state.columns.length + 1,
             itemBuilder: columnBuilder,
           );
         }
@@ -919,7 +995,7 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
           key: PageStorageKey<String>('kanban-${widget.project.id}'),
           controller: _horizontalController,
           padEnds: false,
-          itemCount: state.columns.length,
+          itemCount: state.columns.length + 1,
           itemBuilder: columnBuilder,
         );
       },
@@ -927,14 +1003,19 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
   }
 
   Future<void> _showCreateColumn(BuildContext context) async {
+    final cubit = context.read<KanbanCubit>();
+    final projectId = widget.project.id;
     final result = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => const _CreateColumnSheet(),
     );
-    if (result != null && context.mounted) {
-      await context.read<KanbanCubit>().createColumn(result, null);
+    if (result != null &&
+        mounted &&
+        !cubit.isClosed &&
+        cubit.state.projectId == projectId) {
+      await cubit.createColumn(result, null);
     }
   }
 
@@ -962,6 +1043,11 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
     }
   }
 
+  bool _showsTask(ProjectTaskModel task, KanbanState state) =>
+      _cardView.shows(CardField.completed) ||
+      state.filters.completion == TaskCompletionFilter.done ||
+      !task.isDone;
+
   Future<void> _manageColumn(
     BuildContext context,
     KanbanColumnModel column,
@@ -977,12 +1063,8 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
         final projectId = widget.project.id;
         final session = authSession.generation;
         final snapshot = cubit.state
-            .tasksFor(column)
-            .where(
-              (task) =>
-                  !task.archived &&
-                  (_cardView.shows(CardField.completed) || !task.isDone),
-            )
+            .tasksFor(column, userId: _currentUserId)
+            .where((task) => !task.archived && _showsTask(task, cubit.state))
             .toList();
         ModalRoute<void>? resourceRoute;
         await showModalBottomSheet<void>(
@@ -1237,16 +1319,17 @@ class _TaskDropZone extends StatelessWidget {
 }
 
 class _BoardToolbar extends StatelessWidget {
-  const _BoardToolbar({required this.onAddColumn, required this.onCardView});
+  const _BoardToolbar({required this.onCardView, required this.onFilters});
 
-  final VoidCallback onAddColumn;
   final VoidCallback onCardView;
+  final VoidCallback onFilters;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
         const Spacer(),
+        ProjectTaskFilterButton(onPressed: onFilters),
         IconButton(
           key: const Key('project-epics-button'),
           tooltip: tr(context, 'Эпики'),
@@ -1271,12 +1354,6 @@ class _BoardToolbar extends StatelessWidget {
           tooltip: 'Вид карточек',
           icon: LucideIcons.panelsTopLeft,
           onPressed: onCardView,
-        ),
-        _BoardToolbarButton(
-          key: const Key('board-add-column'),
-          tooltip: 'Добавить колонку',
-          icon: LucideIcons.plus,
-          onPressed: onAddColumn,
         ),
       ],
     );

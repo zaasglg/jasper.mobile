@@ -279,7 +279,6 @@ class _ProfileContentState extends State<_ProfileContent> {
                   const SizedBox(height: 16),
                 ],
                 if (sl.isRegistered<LocaleCubit>()) ...[
-                  const SizedBox(height: 16),
                   LanguageSelector(cubit: sl<LocaleCubit>()),
                   const SizedBox(height: 16),
                 ],

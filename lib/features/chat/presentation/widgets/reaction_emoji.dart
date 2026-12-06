@@ -34,7 +34,8 @@ class ReactionEmoji extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = assets[emoji.replaceAll('\uFE0F', '')];
-    Widget fallback() => Center(
+    Widget fallback() => FittedBox(
+      fit: BoxFit.scaleDown,
       child: Text(
         emoji,
         textScaler: TextScaler.noScaling,

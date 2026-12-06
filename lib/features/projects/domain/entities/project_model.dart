@@ -9,6 +9,7 @@ class ProjectModel extends Equatable {
     required this.start,
     required this.end,
     this.description,
+    this.coverUrl,
     this.progress = 0,
     this.parentId,
     this.isPinned = false,
@@ -19,6 +20,7 @@ class ProjectModel extends Equatable {
   final String code;
   final String name;
   final String? description;
+  final String? coverUrl;
   final String workspaceId;
   final DateTime? start;
   final DateTime? end;
@@ -32,6 +34,7 @@ class ProjectModel extends Equatable {
     String? code,
     String? name,
     String? description,
+    String? coverUrl,
     String? workspaceId,
     DateTime? start,
     DateTime? end,
@@ -46,6 +49,7 @@ class ProjectModel extends Equatable {
       code: code ?? this.code,
       name: name ?? this.name,
       description: description ?? this.description,
+      coverUrl: coverUrl ?? this.coverUrl,
       workspaceId: workspaceId ?? this.workspaceId,
       start: start ?? this.start,
       end: end ?? this.end,
@@ -62,6 +66,7 @@ class ProjectModel extends Equatable {
     code,
     name,
     description,
+    coverUrl,
     workspaceId,
     start,
     end,

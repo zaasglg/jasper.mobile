@@ -17,6 +17,7 @@ class ManagedSpaceDto extends Equatable {
       'description': entity.description,
       'color': entity.color,
       'logoUrl': entity.logoUrl,
+      if (entity.coverUrl != null) 'coverUrl': entity.coverUrl,
       'isPinned': entity.isPinned,
     },
   );
@@ -29,6 +30,7 @@ class ManagedSpaceDto extends Equatable {
     description: raw['description']?.toString(),
     color: raw['color']?.toString(),
     logoUrl: raw['logoUrl']?.toString(),
+    coverUrl: raw['coverUrl'] as String?,
     isPinned: raw['isPinned'] == true,
   );
   final String id;

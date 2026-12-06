@@ -1,3 +1,8 @@
+import '../../../../core/di/service_locator.dart';
+import '../../../planner/domain/entities/planner_checklist_source.dart';
+import '../../../planner/domain/repositories/planner_repository.dart';
+import '../../../planner/presentation/widgets/checklist_schedule_sheet.dart';
+import '../../../../core/widgets/user_avatar.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../projects/domain/entities/task_assignee_model.dart';
 import '../../../../core/widgets/app_dialog.dart';
@@ -5,18 +10,29 @@ import '../../../../core/theme/app_icon_sizes.dart';
 import '../../../../core/widgets/app_form_surface.dart';
 import '../../../../core/widgets/app_action_menu.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/models/task_detail_model.dart';
 import '../cubit/task_details_cubit.dart';
 
+enum _ItemField { text, assignees, dueDate }
+
 String _id() => 'check_${DateTime.now().microsecondsSinceEpoch}';
 
 Future<String?> _askName(BuildContext context, String title, String initial) =>
-    showAppDialog<String>(
+    showModalBottomSheet<String>(
       context: context,
-      builder: (_) => _NameDialog(title: title, initial: initial),
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.of(context).canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      ),
+      builder: (_) => _NameSheet(title: title, initial: initial),
     );
 
 Future<bool> _confirm(BuildContext context, String title) =>
@@ -75,10 +91,60 @@ class TaskChecklistsEditor extends StatelessWidget {
   );
 }
 
-class _ListCard extends StatelessWidget {
+class _ListCard extends StatefulWidget {
   const _ListCard({super.key, required this.list, required this.enabled});
   final TaskChecklistModel list;
   final bool enabled;
+
+  @override
+  State<_ListCard> createState() => _ListCardState();
+}
+
+class _ListCardState extends State<_ListCard> {
+  TaskChecklistModel get list => widget.list;
+  bool get enabled => widget.enabled;
+  final _scheduled = <(String?, String)>{};
+
+  PlannerChecklistRepository? get _planner {
+    if (!sl.isRegistered<PlannerRepository>()) return null;
+    final repository = sl<PlannerRepository>();
+    return repository is PlannerChecklistRepository
+        ? repository as PlannerChecklistRepository
+        : null;
+  }
+
+  Future<void> _scheduleItem(
+    BuildContext context,
+    TaskChecklistItemModel item,
+    String? sectionId,
+  ) async {
+    final repository = _planner;
+    final task = context.read<TaskDetailsCubit>().state.task;
+    if (repository == null || task == null || item.text.trim().isEmpty) return;
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) => ChecklistScheduleSheet(
+        repository: repository,
+        source: PlannerChecklistSource(
+          taskId: task.id,
+          projectId: task.projectId,
+          checklistId: list.id,
+          itemId: item.id,
+          sectionId: sectionId,
+        ),
+        text: item.text,
+        dueDate: item.dueDate,
+      ),
+    );
+    if (saved == true && mounted) {
+      setState(() => _scheduled.add((sectionId, item.id)));
+    }
+  }
 
   Future<void> _change(
     BuildContext context,
@@ -111,12 +177,42 @@ class _ListCard extends StatelessWidget {
     );
   }
 
+  Future<void> _showAddItem(BuildContext context, {String? sectionId}) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        isDismissible: false,
+        enableDrag: false,
+        backgroundColor: AppColors.of(context).canvas,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+        builder: (_) => _NameSheet(
+          title: tr(context, 'Добавить пункт'),
+          initial: '',
+          onSubmit: (text) => _addItem(context, text, sectionId: sectionId),
+        ),
+      );
+
   Future<bool> _addItem(
     BuildContext context,
     String text, {
     String? sectionId,
   }) async {
+    if (!context.mounted) return false;
     final cubit = context.read<TaskDetailsCubit>();
+    final current = cubit.state.detail.checklists
+        .where((entry) => entry.id == list.id)
+        .firstOrNull;
+    if (cubit.isClosed ||
+        cubit.state.isSaving ||
+        current == null ||
+        (sectionId != null &&
+            !current.sections.any((section) => section.id == sectionId))) {
+      return false;
+    }
     final item = TaskChecklistItemModel(id: _id(), text: text);
     await cubit.modifyChecklist(
       list.id,
@@ -136,21 +232,37 @@ class _ListCard extends StatelessWidget {
 
   Future<void> _editItem(
     BuildContext context, {
-    TaskChecklistItemModel? item,
+    required TaskChecklistItemModel item,
     String? sectionId,
+    _ItemField field = _ItemField.text,
   }) async {
     final cubit = context.read<TaskDetailsCubit>();
     final result = await showModalBottomSheet<TaskChecklistItemModel>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _ItemEditor(item: item, cubit: cubit),
+      useSafeArea: true,
+      backgroundColor: AppColors.of(context).canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      ),
+      builder: (_) => _ItemEditor(item: item, cubit: cubit, field: field),
     );
     if (result == null || cubit.isClosed) return;
     List<TaskChecklistItemModel> change(List<TaskChecklistItemModel> values) =>
-        item == null
-        ? [...values, result]
-        : [for (final value in values) value.id == item.id ? result : value];
+        [
+          for (final value in values)
+            if (value.id != item.id)
+              value
+            else
+              switch (field) {
+                _ItemField.text => value.copyWith(text: result.text),
+                _ItemField.assignees => value.copyWith(
+                  assigneeIds: result.assigneeIds,
+                ),
+                _ItemField.dueDate => value.copyWith(dueDate: result.dueDate),
+              },
+        ];
     await cubit.modifyChecklist(
       list.id,
       (current) => sectionId == null
@@ -228,17 +340,21 @@ class _ListCard extends StatelessWidget {
     key: ValueKey(item.id),
     crossAxisAlignment: CrossAxisAlignment.center,
     children: [
-      Checkbox.adaptive(
-        value: item.done,
-        activeColor: AppColors.of(context).accent,
-        checkColor: AppColors.of(context).onAccent,
-        onChanged: enabled
-            ? (_) => context.read<TaskDetailsCubit>().toggleChecklistItem(
-                list.id,
-                item.id,
-              )
-            : null,
-        visualDensity: VisualDensity.compact,
+      SizedBox.square(
+        dimension: 44,
+        child: Checkbox(
+          value: item.done,
+          shape: const CircleBorder(),
+          side: BorderSide(color: AppColors.of(context).muted),
+          activeColor: AppColors.of(context).accent,
+          checkColor: AppColors.of(context).onAccent,
+          onChanged: enabled
+              ? (_) => context.read<TaskDetailsCubit>().toggleChecklistItem(
+                  list.id,
+                  item.id,
+                )
+              : null,
+        ),
       ),
       Expanded(
         child: InkWell(
@@ -253,7 +369,7 @@ class _ListCard extends StatelessWidget {
                 Text(
                   item.text,
                   style: TextStyle(
-                    decoration: item.done ? TextDecoration.lineThrough : null,
+                    height: 1.35,
                     color: item.done
                         ? AppColors.of(context).muted
                         : AppColors.of(context).ink,
@@ -280,7 +396,7 @@ class _ListCard extends StatelessWidget {
                                   .where((user) => user.userId == id)
                                   .firstOrNull
                                   ?.name ??
-                              'Исполнитель',
+                              tr(context, 'Исполнитель'),
                         )
                         .join(', '),
                     style: TextStyle(
@@ -295,26 +411,68 @@ class _ListCard extends StatelessWidget {
       ),
       AppActionMenuButton<String>(
         title: item.text,
-        eyebrow: tr(context, 'Пункт чек-листа'),
+        grouped: true,
         tooltip: tr(context, 'Действия пункта'),
         enabled: enabled,
-        onSelected: (action) {
-          if (action == 'edit') {
-            _editItem(context, item: item, sectionId: sectionId);
-          }
-          if (action == 'delete') _deleteItem(context, item.id);
-          if (action == 'up' || action == 'down') {
-            _moveItem(context, item.id, sectionId, action == 'up' ? -1 : 1);
+        onSelected: (action) async {
+          switch (action) {
+            case 'assignees':
+            case 'due':
+              await _editItem(
+                context,
+                item: item,
+                sectionId: sectionId,
+                field: action == 'assignees'
+                    ? _ItemField.assignees
+                    : _ItemField.dueDate,
+              );
+            case 'planner':
+              await _scheduleItem(context, item, sectionId);
+            case 'delete':
+              await _deleteItem(context, item.id);
+            case 'up':
+            case 'down':
+              await _moveItem(
+                context,
+                item.id,
+                sectionId,
+                action == 'up' ? -1 : 1,
+              );
           }
         },
         groups: [
           [
             AppMenuAction(
-              value: 'edit',
-              label: tr(context, 'Редактировать'),
-              icon: LucideIcons.pencil,
+              value: 'assignees',
+              label: tr(context, 'Участники'),
+              icon: LucideIcons.users,
               opensSubmenu: true,
             ),
+            AppMenuAction(
+              value: 'due',
+              label: tr(context, 'Срок'),
+              icon: LucideIcons.calendarDays,
+              opensSubmenu: true,
+            ),
+            if (_planner != null)
+              AppMenuAction(
+                value: 'planner',
+                label: tr(
+                  context,
+                  _scheduled.contains((sectionId, item.id))
+                      ? 'В ежедневнике'
+                      : 'Добавить в ежедневник',
+                ),
+                icon: _scheduled.contains((sectionId, item.id))
+                    ? LucideIcons.check
+                    : LucideIcons.calendarPlus,
+                enabled:
+                    !_scheduled.contains((sectionId, item.id)) &&
+                    item.text.trim().isNotEmpty,
+                opensSubmenu: true,
+              ),
+          ],
+          [
             AppMenuAction(
               value: 'up',
               label: tr(context, 'Выше'),
@@ -344,10 +502,10 @@ class _ListCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.all(12),
+    padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
     decoration: BoxDecoration(
       color: AppColors.of(context).subtleSurface,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(22),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -360,16 +518,26 @@ class _ListCard extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
-            Text(
-              '${list.completed}/${list.total}',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.of(context).muted,
+            DecoratedBox(
+              decoration: ShapeDecoration(
+                shape: const StadiumBorder(),
+                color: AppColors.of(context).badgeSurface,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Text(
+                  '${list.completed}/${list.total}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.of(context).ink,
+                  ),
+                ),
               ),
             ),
             AppActionMenuButton<String>(
               title: list.name,
-              eyebrow: tr(context, 'Чек-лист'),
+              grouped: true,
               tooltip: tr(context, 'Действия чек-листа'),
               enabled: enabled,
               onSelected: (action) async {
@@ -426,22 +594,29 @@ class _ListCard extends StatelessWidget {
         ),
         LinearProgressIndicator(
           value: list.progress,
-          minHeight: 4,
+          minHeight: 3,
           color: AppColors.of(context).accent,
           borderRadius: BorderRadius.circular(2),
           backgroundColor: AppColors.of(context).skeletonTrack,
         ),
         const SizedBox(height: 6),
-        for (var i = 0; i < list.items.length; i++)
+        for (var i = 0; i < list.items.length; i++) ...[
+          if (i > 0) const _ChecklistItemDivider(),
           _item(context, list.items[i], i, list.items.length),
-        ChecklistQuickAdd(
-          key: ValueKey('add-item-${list.id}'),
-          label: tr(context, 'Добавить пункт'),
-          hint: tr(context, 'Текст пункта'),
-          enabled: enabled,
-          onSubmit: (text) => _addItem(context, text),
+        ],
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: ValueKey('add-item-${list.id}'),
+            style: _checklistAddStyle(context),
+            onPressed: enabled ? () => _showAddItem(context) : null,
+            icon: const Icon(LucideIcons.plus, size: AppIconSizes.standard),
+            label: Text(tr(context, 'Добавить пункт')),
+          ),
         ),
         for (final section in list.sections) ...[
+          const SizedBox(height: 4),
+          Divider(height: 1, color: AppColors.of(context).border),
           Row(
             children: [
               Expanded(
@@ -452,7 +627,7 @@ class _ListCard extends StatelessWidget {
               ),
               AppActionMenuButton<String>(
                 title: section.name,
-                eyebrow: tr(context, 'Раздел чек-листа'),
+                grouped: true,
                 tooltip: tr(context, 'Действия раздела'),
                 enabled: enabled,
                 onSelected: (action) async {
@@ -526,7 +701,8 @@ class _ListCard extends StatelessWidget {
               ),
             ],
           ),
-          for (var i = 0; i < section.items.length; i++)
+          for (var i = 0; i < section.items.length; i++) ...[
+            if (i > 0) const _ChecklistItemDivider(),
             _item(
               context,
               section.items[i],
@@ -534,16 +710,44 @@ class _ListCard extends StatelessWidget {
               section.items.length,
               sectionId: section.id,
             ),
-          ChecklistQuickAdd(
-            key: ValueKey('add-section-item-${section.id}'),
-            label: tr(context, 'Добавить пункт в раздел'),
-            hint: tr(context, 'Текст пункта'),
-            enabled: enabled,
-            onSubmit: (text) => _addItem(context, text, sectionId: section.id),
+          ],
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: ValueKey('add-section-item-${section.id}'),
+              style: _checklistAddStyle(context),
+              onPressed: enabled
+                  ? () => _showAddItem(context, sectionId: section.id)
+                  : null,
+              icon: const Icon(LucideIcons.plus, size: AppIconSizes.standard),
+              label: Text(tr(context, 'Добавить пункт в раздел')),
+            ),
           ),
         ],
       ],
     ),
+  );
+}
+
+class _ChecklistItemDivider extends StatelessWidget {
+  const _ChecklistItemDivider();
+
+  @override
+  Widget build(BuildContext context) => Divider(
+    height: 1,
+    indent: 44,
+    endIndent: 12,
+    color: AppColors.of(context).border,
+  );
+}
+
+ButtonStyle _checklistAddStyle(BuildContext context) {
+  final colors = AppColors.of(context);
+  return TextButton.styleFrom(
+    backgroundColor: colors.badgeSurface,
+    foregroundColor: colors.accent,
+    shape: const StadiumBorder(),
+    minimumSize: const Size(0, 44),
   );
 }
 
@@ -638,9 +842,9 @@ class _ChecklistQuickAddState extends State<ChecklistQuickAdd> {
                     fontWeight: FontWeight.w400,
                   ),
                 )
-              : null,
+              : _checklistAddStyle(context),
           icon: Icon(
-            Icons.add,
+            LucideIcons.plus,
             size: widget.compact ? 16 : AppIconSizes.standard,
           ),
           label: Text(tr(context, widget.label)),
@@ -680,7 +884,10 @@ class _ChecklistQuickAddState extends State<ChecklistQuickAdd> {
                             borderRadius: BorderRadius.circular(8),
                             borderSide: BorderSide.none,
                           )
-                        : null,
+                        : OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: BorderSide.none,
+                          ),
                     enabledBorder: widget.compact
                         ? OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
@@ -707,6 +914,12 @@ class _ChecklistQuickAddState extends State<ChecklistQuickAdd> {
               ),
               IconButton(
                 tooltip: tr(context, 'Сохранить'),
+                style: widget.compact
+                    ? null
+                    : IconButton.styleFrom(
+                        backgroundColor: AppColors.of(context).outgoingMessage,
+                        minimumSize: const Size.square(44),
+                      ),
                 onPressed: _saving || !widget.enabled ? null : _save,
                 icon: _saving
                     ? const SizedBox.square(
@@ -721,6 +934,12 @@ class _ChecklistQuickAddState extends State<ChecklistQuickAdd> {
               ),
               IconButton(
                 tooltip: tr(context, 'Отмена'),
+                style: widget.compact
+                    ? null
+                    : IconButton.styleFrom(
+                        backgroundColor: AppColors.of(context).badgeSurface,
+                        minimumSize: const Size.square(44),
+                      ),
                 onPressed: _saving ? null : _cancel,
                 icon: const Icon(Icons.close, size: AppIconSizes.standard),
               ),
@@ -743,60 +962,127 @@ class _ChecklistQuickAddState extends State<ChecklistQuickAdd> {
   }
 }
 
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title, required this.initial});
+class _NameSheet extends StatefulWidget {
+  const _NameSheet({required this.title, required this.initial, this.onSubmit});
+  final Future<bool> Function(String)? onSubmit;
   final String title, initial;
   @override
-  State<_NameDialog> createState() => _NameDialogState();
+  State<_NameSheet> createState() => _NameSheetState();
 }
 
-class _NameDialogState extends State<_NameDialog> {
+class _NameSheetState extends State<_NameSheet> {
   late final TextEditingController _text = TextEditingController(
     text: widget.initial,
   );
   String? _error;
+  bool _saving = false;
   @override
   void dispose() {
     _text.dispose();
     super.dispose();
   }
 
-  void _save() {
-    if (_text.text.trim().isEmpty) {
-      setState(() => _error = 'Введите название');
+  Future<void> _save() async {
+    if (_saving) return;
+    final text = _text.text.trim();
+    final submit = widget.onSubmit;
+    if (text.isEmpty) {
+      setState(
+        () => _error = submit == null
+            ? 'Введите название'
+            : 'Введите текст пункта',
+      );
       return;
     }
-    Navigator.pop(context, _text.text.trim());
+    if (submit == null) {
+      Navigator.pop(context, text);
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final saved = await submit(text);
+    if (!mounted) return;
+    if (saved) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _saving = false;
+        _error = 'Не удалось сохранить изменения';
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context) => AppDialog(
-    title: Text(tr(context, widget.title)),
-    content: AppFormField(
-      label: tr(context, 'Название'),
-      child: TextField(
-        controller: _text,
-        autofocus: true,
-        decoration: InputDecoration(
-          hintText: tr(context, 'Название'),
-          errorText: trn(context, _error),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        onSubmitted: (_) => _save(),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ChecklistSheetHeader(
+              title: widget.title,
+              saveKey: Key(
+                widget.onSubmit == null
+                    ? 'checklist-name-save'
+                    : 'checklist-add-save',
+              ),
+              busy: _saving,
+              onSave: _save,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+              child: TextField(
+                key: Key(
+                  widget.onSubmit == null
+                      ? 'checklist-name-input'
+                      : 'checklist-add-input',
+                ),
+                enabled: !_saving,
+                controller: _text,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  labelText: tr(
+                    context,
+                    widget.onSubmit == null ? 'Название' : 'Текст пункта',
+                  ),
+                  filled: true,
+                  fillColor: AppColors.of(context).subtleSurface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide.none,
+                  ),
+                  errorText: trn(context, _error),
+                ),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _save(),
+              ),
+            ),
+          ],
+        ),
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(tr(context, 'Отмена')),
-      ),
-      FilledButton(onPressed: _save, child: Text(tr(context, 'Сохранить'))),
-    ],
   );
 }
 
 class _ItemEditor extends StatefulWidget {
-  const _ItemEditor({this.item, required this.cubit});
-  final TaskChecklistItemModel? item;
+  const _ItemEditor({
+    required this.item,
+    required this.cubit,
+    required this.field,
+  });
+  final _ItemField field;
+  final TaskChecklistItemModel item;
   final TaskDetailsCubit cubit;
   @override
   State<_ItemEditor> createState() => _ItemEditorState();
@@ -804,18 +1090,30 @@ class _ItemEditor extends StatefulWidget {
 
 class _ItemEditorState extends State<_ItemEditor> {
   late final TextEditingController _text = TextEditingController(
-    text: widget.item?.text ?? '',
+    text: widget.item.text,
   );
-  late DateTime? _due = widget.item?.dueDate;
-  late final Set<String> _selected = {...?widget.item?.assigneeIds};
+  late DateTime? _due = widget.item.dueDate;
+  late final Set<String> _selected = {...widget.item.assigneeIds};
   late List<TaskAssigneeModel> _users =
       widget.cubit.state.task?.assignees ?? [];
+  final _textFieldKey = GlobalKey();
   bool _loading = true;
   String? _error, _loadError;
   @override
   void initState() {
     super.initState();
-    _loadUsers();
+    if (widget.field == _ItemField.assignees) _loadUsers();
+  }
+
+  Future<void> _pickDueDate() async {
+    final initial = _due ?? DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(initial.year < 2020 ? initial.year : 2020),
+      lastDate: DateTime(initial.year > 2100 ? initial.year : 2100, 12, 31),
+    );
+    if (date != null && mounted) setState(() => _due = date);
   }
 
   Future<void> _loadUsers() async {
@@ -846,13 +1144,16 @@ class _ItemEditorState extends State<_ItemEditor> {
   }
 
   void _save() {
-    if (_text.text.trim().isEmpty) {
+    if (widget.field == _ItemField.text && _text.text.trim().isEmpty) {
       setState(() => _error = 'Введите текст пункта');
+      if (_textFieldKey.currentContext case final field?) {
+        Scrollable.ensureVisible(field);
+      }
       return;
     }
     Navigator.pop(
       context,
-      (widget.item ?? TaskChecklistItemModel(id: _id(), text: '')).copyWith(
+      widget.item.copyWith(
         text: _text.text.trim(),
         dueDate: _due,
         assigneeIds: _selected.toList(),
@@ -861,97 +1162,233 @@ class _ItemEditorState extends State<_ItemEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        0,
-        20,
-        MediaQuery.viewInsetsOf(context).bottom + 24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            widget.item == null
-                ? tr(context, 'Новый пункт')
-                : tr(context, 'Редактировать пункт'),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 12),
-          AppFormField(
-            label: tr(context, 'Текст пункта'),
-            child: TextField(
-              key: const Key('checklist-item-text'),
-              controller: _text,
-              autofocus: true,
-              minLines: 1,
-              maxLines: 4,
-              decoration: InputDecoration(
-                hintText: tr(context, 'Текст пункта'),
-                errorText: trn(context, _error),
-              ),
-            ),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(
-              Icons.calendar_today_outlined,
-              size: AppIconSizes.standard,
-            ),
-            title: Text(tr(context, 'Срок')),
-            subtitle: Text(
-              _due == null
-                  ? tr(context, 'Не задан')
-                  : '${_due!.day}.${_due!.month}.${_due!.year}',
-            ),
-            onTap: () async {
-              final date = await showDatePicker(
-                context: context,
-                initialDate: _due ?? DateTime.now(),
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2100),
-              );
-              if (date != null && mounted) setState(() => _due = date);
-            },
-            trailing: _due == null
-                ? null
-                : IconButton(
-                    tooltip: tr(context, 'Убрать срок'),
-                    onPressed: () => setState(() => _due = null),
-                    icon: const Icon(Icons.close, size: AppIconSizes.standard),
-                  ),
-          ),
-          Text(
-            tr(context, 'Исполнители'),
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-          if (_loading) const LinearProgressIndicator(),
-          if (_loadError != null)
-            Text(
-              _loadError!,
-              style: TextStyle(color: AppColors.of(context).muted),
-            ),
-          for (final user in _users)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                user.name.isEmpty ? tr(context, 'Пользователь') : user.name,
-              ),
-              value: _selected.contains(user.userId),
-              onChanged: (checked) => setState(() {
-                if (checked == true) {
-                  _selected.add(user.userId);
-                } else {
-                  _selected.remove(user.userId);
-                }
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ChecklistSheetHeader(
+              title: tr(context, switch (widget.field) {
+                _ItemField.text => 'Текст пункта',
+                _ItemField.assignees => 'Участники',
+                _ItemField.dueDate => 'Срок',
               }),
+              saveKey: const Key('checklist-item-save'),
+              onSave: _save,
             ),
-          const SizedBox(height: 12),
-          FilledButton(onPressed: _save, child: Text(tr(context, 'Сохранить'))),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.field == _ItemField.text)
+                      AppFormField(
+                        key: _textFieldKey,
+                        label: tr(context, 'Текст пункта'),
+                        child: TextField(
+                          key: const Key('checklist-item-text'),
+                          controller: _text,
+                          autofocus: true,
+                          minLines: 1,
+                          maxLines: 4,
+                          decoration: InputDecoration(
+                            filled: true,
+                            fillColor: colors.subtleSurface,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: BorderSide.none,
+                            ),
+                            errorText: trn(context, _error),
+                          ),
+                        ),
+                      ),
+                    if (widget.field == _ItemField.dueDate)
+                      Material(
+                        color: colors.subtleSurface,
+                        borderRadius: BorderRadius.circular(18),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                          ),
+                          leading: const Icon(
+                            Icons.calendar_today_outlined,
+                            size: AppIconSizes.standard,
+                          ),
+                          title: Text(
+                            _due == null
+                                ? tr(context, 'Не задан')
+                                : '${_due!.day}.${_due!.month}.${_due!.year}',
+                          ),
+                          onTap: _pickDueDate,
+                          trailing: _due == null
+                              ? null
+                              : IconButton(
+                                  tooltip: tr(context, 'Убрать срок'),
+                                  onPressed: () => setState(() => _due = null),
+                                  icon: const Icon(
+                                    Icons.close,
+                                    size: AppIconSizes.standard,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    if (widget.field == _ItemField.assignees) ...[
+                      if (_loading) const LinearProgressIndicator(),
+                      if (_loadError != null)
+                        ListTile(
+                          title: Text(tr(context, _loadError!)),
+                          trailing: TextButton(
+                            onPressed: () {
+                              setState(() {
+                                _loading = true;
+                                _loadError = null;
+                              });
+                              _loadUsers();
+                            },
+                            child: Text(tr(context, 'Повторить')),
+                          ),
+                        ),
+                      if (_users.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Material(
+                          color: colors.subtleSurface,
+                          borderRadius: BorderRadius.circular(20),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            children: [
+                              for (final (index, user) in _users.indexed) ...[
+                                if (index > 0)
+                                  Divider(
+                                    height: 1,
+                                    indent: 56,
+                                    endIndent: 16,
+                                    color: colors.border,
+                                  ),
+                                Semantics(
+                                  checked: _selected.contains(user.userId),
+                                  child: ListTile(
+                                    minTileHeight: 48,
+                                    title: Text(
+                                      user.name.isEmpty
+                                          ? tr(context, 'Пользователь')
+                                          : user.name,
+                                    ),
+                                    leading: UserAvatar(
+                                      size: 30,
+                                      userId: user.userId,
+                                      name: user.name,
+                                      avatarUrl: user.avatarUrl,
+                                    ),
+                                    trailing: SizedBox.square(
+                                      dimension: 20,
+                                      child: _selected.contains(user.userId)
+                                          ? Icon(
+                                              LucideIcons.check,
+                                              color: colors.accent,
+                                              size: 20,
+                                            )
+                                          : null,
+                                    ),
+                                    onTap: () => setState(() {
+                                      if (!_selected.remove(user.userId)) {
+                                        _selected.add(user.userId);
+                                      }
+                                    }),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChecklistSheetHeader extends StatelessWidget {
+  const _ChecklistSheetHeader({
+    required this.title,
+    required this.saveKey,
+    required this.onSave,
+    this.busy = false,
+  });
+
+  final String title;
+  final Key saveKey;
+  final VoidCallback onSave;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final glass =
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        !MediaQuery.highContrastOf(context);
+    Widget headerButton(IconButton button, Color tint) => SizedBox.square(
+      dimension: 44,
+      child: glass
+          ? LiquidGlassContainer(
+              shape: const LiquidGlassShape.circle(),
+              tint: tint,
+              child: button,
+            )
+          : button,
+    );
+
+    final cancel = IconButton(
+      tooltip: tr(context, 'Отмена'),
+      onPressed: busy ? null : () => Navigator.of(context).pop(),
+      icon: const Icon(LucideIcons.x, size: 22),
+      style: IconButton.styleFrom(
+        foregroundColor: colors.ink,
+        backgroundColor: glass ? Colors.transparent : colors.badgeSurface,
+      ),
+    );
+    final save = IconButton(
+      key: saveKey,
+      tooltip: tr(context, 'Сохранить'),
+      onPressed: busy ? null : onSave,
+      icon: busy
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(LucideIcons.check, size: 22),
+      style: IconButton.styleFrom(
+        foregroundColor: glass ? colors.accent : colors.onAccent,
+        backgroundColor: glass ? Colors.transparent : colors.accent,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Row(
+        children: [
+          headerButton(cancel, colors.ink.withValues(alpha: .06)),
+          Expanded(
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          headerButton(save, colors.accent.withValues(alpha: .14)),
         ],
       ),
-    ),
-  );
+    );
+  }
 }

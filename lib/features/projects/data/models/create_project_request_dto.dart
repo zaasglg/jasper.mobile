@@ -9,6 +9,7 @@ class CreateProjectRequestDto extends Equatable {
     this.start,
     this.end,
     this.description,
+    this.cover,
     this.progress = 0,
     this.parentId,
     this.isPinned = false,
@@ -19,6 +20,7 @@ class CreateProjectRequestDto extends Equatable {
       code: json['code']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       description: _optional(json['description']),
+      cover: _optional(json['cover']),
       workspaceId: json['workspaceId']?.toString() ?? '',
       start: DateTime.tryParse(json['start']?.toString() ?? ''),
       end: DateTime.tryParse(json['end']?.toString() ?? ''),
@@ -31,6 +33,7 @@ class CreateProjectRequestDto extends Equatable {
   final String code;
   final String name;
   final String? description;
+  final String? cover;
   final String workspaceId;
   final DateTime? start;
   final DateTime? end;
@@ -52,6 +55,7 @@ class CreateProjectRequestDto extends Equatable {
       if (end != null) 'end': end!.toUtc().toIso8601String(),
       'progress': progress,
       'isPinned': isPinned,
+      if (cover != null) 'cover': cover,
     };
     final normalizedDescription = _optional(description);
     final normalizedParentId = _optional(parentId);
@@ -66,6 +70,7 @@ class CreateProjectRequestDto extends Equatable {
     String? code,
     String? name,
     String? description,
+    String? cover,
     String? workspaceId,
     DateTime? start,
     DateTime? end,
@@ -77,6 +82,7 @@ class CreateProjectRequestDto extends Equatable {
       code: code ?? this.code,
       name: name ?? this.name,
       description: description ?? this.description,
+      cover: cover ?? this.cover,
       workspaceId: workspaceId ?? this.workspaceId,
       start: start ?? this.start,
       end: end ?? this.end,
@@ -91,6 +97,7 @@ class CreateProjectRequestDto extends Equatable {
     code,
     name,
     description,
+    cover,
     workspaceId,
     start,
     end,
@@ -104,6 +111,7 @@ class CreateProjectRequestDto extends Equatable {
         code: entity.code,
         name: entity.name,
         description: entity.description,
+        cover: entity.cover,
         workspaceId: entity.workspaceId,
         start: entity.start,
         end: entity.end,
@@ -115,6 +123,7 @@ class CreateProjectRequestDto extends Equatable {
     code: code,
     name: name,
     description: description,
+    cover: cover,
     workspaceId: workspaceId,
     start: start,
     end: end,

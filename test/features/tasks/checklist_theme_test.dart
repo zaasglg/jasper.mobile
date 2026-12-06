@@ -6,7 +6,7 @@ import 'package:jospar/features/tasks/data/models/task_detail_model.dart';
 import 'package:jospar/features/tasks/presentation/widgets/task_checklists_editor.dart';
 
 void main() {
-  testWidgets('dark checklist and inline creation retain dark surfaces', (
+  testWidgets('dark checklist and item creation sheet retain dark surfaces', (
     tester,
   ) async {
     GoogleFonts.config.allowRuntimeFetching = false;
@@ -40,6 +40,13 @@ void main() {
     );
     expect((card.decoration! as BoxDecoration).color, colors.subtleSurface);
     expect(tester.widget<Text>(find.text('В работе')).style!.color, colors.ink);
+    final completed = tester.widget<Text>(find.text('Готово'));
+    expect(completed.style!.color, colors.muted);
+    expect(completed.style!.decoration, isNull);
+    final checkbox = tester.widget<Checkbox>(find.byType(Checkbox).first);
+    expect(checkbox.value, isTrue);
+    expect(checkbox.shape, isA<CircleBorder>());
+
     expect(
       tester
           .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
@@ -48,9 +55,10 @@ void main() {
     );
     await tester.tap(find.text('Добавить пункт'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('checklist-add-input')), findsOneWidget);
     expect(
       tester.widget<TextField>(find.byType(TextField)).decoration!.fillColor,
-      colors.badgeSurface,
+      colors.subtleSurface,
     );
     expect(tester.takeException(), isNull);
   });

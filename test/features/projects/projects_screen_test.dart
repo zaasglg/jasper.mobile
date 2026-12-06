@@ -1,3 +1,4 @@
+import 'package:jospar/features/projects/presentation/widgets/project_cover_image.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
 import 'package:jospar/features/profile/presentation/cubit/profile_cubit.dart';
@@ -89,7 +90,7 @@ class _Workspace extends Cubit<WorkspaceState> implements WorkspaceCubit {
 
 void main() {
   testWidgets(
-    'project workspace labels appear for multiple selection in list and grid',
+    'workspace labels and full-width project covers appear in the list and grid',
     (tester) async {
       GoogleFonts.config.allowRuntimeFetching = false;
       tester.view.physicalSize = const Size(390, 844);
@@ -105,7 +106,9 @@ void main() {
       projects.emit(
         projects.state.copyWith(
           projects: [
-            projects.state.projects.first,
+            projects.state.projects.first.copyWith(
+              coverUrl: '/project-covers/orbit.webp',
+            ),
             projects.state.projects.last.copyWith(workspaceId: 'other'),
           ],
         ),
@@ -165,6 +168,20 @@ void main() {
           findsOneWidget,
         );
         final firstRow = find.byKey(const Key('project-row-1'));
+        final cover = find.descendant(
+          of: firstRow,
+          matching: find.byType(ProjectCoverImage),
+        );
+        expect(cover, findsOneWidget);
+        expect(tester.getSize(cover).width, tester.getSize(firstRow).width);
+        expect(tester.getTopLeft(cover).dy, tester.getTopLeft(firstRow).dy);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('project-row-2')),
+            matching: find.byType(ProjectCoverImage),
+          ),
+          findsNothing,
+        );
         expect(
           find.descendant(
             of: firstRow,
@@ -203,7 +220,10 @@ void main() {
       ProjectsState(
         projects: [
           projects.state.projects.first,
-          projects.state.projects.last.copyWith(parentId: '1'),
+          projects.state.projects.last.copyWith(
+            parentId: '1',
+            coverUrl: '/project-covers/sprout.webp',
+          ),
         ],
       ),
     );
@@ -240,7 +260,13 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.byKey(const Key('toggle-subprojects-1')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('subproject-2')), findsOneWidget);
+    final subproject = find.byKey(const Key('subproject-2'));
+    final cover = find.descendant(
+      of: subproject,
+      matching: find.byType(ProjectCoverImage),
+    );
+    expect(cover, findsOneWidget);
+    expect(tester.getSize(cover).width, tester.getSize(subproject).width);
     await tester.tap(find.byKey(const Key('toggle-subprojects-1')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('subproject-2')), findsNothing);
@@ -249,9 +275,9 @@ void main() {
     expect(find.byKey(const Key('subproject-2')), findsNothing);
     await tester.tap(find.byKey(const Key('toggle-subprojects-1')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('subproject-2')), findsOneWidget);
+    expect(cover, findsOneWidget);
+    expect(tester.getSize(cover).width, tester.getSize(subproject).width);
     expect(tester.takeException(), isNull);
-    final subproject = find.byKey(const Key('subproject-2'));
     final zero = find.descendant(of: subproject, matching: find.text('0%'));
     final title = find.descendant(
       of: subproject,

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import '../../../projects/domain/entities/project_task_model.dart';
 import '../../../projects/domain/entities/task_assignee_model.dart';
 import '../../../projects/domain/entities/task_epic_model.dart';
@@ -644,6 +645,86 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     lists.insert(target, lists.removeAt(index));
     await _saveDetail(state.detail.copyWith(checklists: lists));
   }
+
+  Future<bool> editComment(String id, String text) async {
+    final user = state.currentUser;
+    final value = text.trim();
+    final comment = state.detail.comments
+        .where((item) => item.id == id)
+        .firstOrNull;
+    if (comment == null ||
+        user == null ||
+        value.isEmpty ||
+        comment.authorId != user.id ||
+        comment.isEdited ||
+        !comment.withinActionWindow(DateTime.now())) {
+      return false;
+    }
+    return _saveComment(
+      comment.copyWith(
+        text: const HtmlEscape(HtmlEscapeMode.element).convert(value),
+        raw: {...comment.raw, 'edited': true},
+      ),
+    );
+  }
+
+  Future<bool> toggleCommentReaction(String id, String emoji) async {
+    final name = state.currentUser?.name.trim();
+    final comment = state.detail.comments
+        .where((item) => item.id == id)
+        .firstOrNull;
+    if (name == null || name.isEmpty || comment == null || comment.isDeleted) {
+      return false;
+    }
+    final reactions = comment.reactions;
+    String emojiKey(String value) => value.replaceAll('\uFE0F', '');
+    final targetKey = emojiKey(emoji);
+    var remove = false;
+    Map<String, Object?>? target;
+    for (final reaction in reactions) {
+      final authors =
+          (reaction['authors'] is List ? reaction['authors'] as List : const [])
+              .whereType<String>()
+              .toList();
+      final originalCount = authors.length;
+      authors.removeWhere((author) => author.trim() == name);
+      if (emojiKey(reaction['emoji'] as String) == targetKey) {
+        target ??= reaction;
+        remove = remove || originalCount != authors.length;
+      }
+      reaction['authors'] = authors;
+      reaction['count'] = authors.length;
+      reaction['reacted'] = false;
+    }
+    if (!remove) {
+      if (target == null) {
+        reactions.add({
+          'emoji': emoji,
+          'count': 1,
+          'authors': [name],
+          'reacted': true,
+        });
+      } else {
+        final authors = target['authors'] as List<String>;
+        authors.add(name);
+        target['count'] = authors.length;
+        target['reacted'] = true;
+      }
+    }
+    reactions.removeWhere((reaction) => reaction['count'] == 0);
+    return _saveComment(
+      comment.copyWith(raw: {...comment.raw, 'reactions': reactions}),
+    );
+  }
+
+  Future<bool> _saveComment(TaskCommentModel updated) => _saveDetail(
+    state.detail.copyWith(
+      comments: [
+        for (final comment in state.detail.comments)
+          comment.id == updated.id ? updated : comment,
+      ],
+    ),
+  );
 
   Future<bool> addComment(
     String text, {

@@ -28,6 +28,7 @@ Future<T?> showAppActionMenu<T>(
   BuildContext context, {
   required String title,
   String? eyebrow,
+  bool grouped = false,
   required List<List<AppMenuAction<T>>> groups,
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
@@ -37,12 +38,15 @@ Future<T?> showAppActionMenu<T>(
     useSafeArea: true,
     showDragHandle: true,
     backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(grouped ? 32 : 28),
+      ),
     ),
     builder: (sheetContext) => AppActionSheet<T>(
       title: title,
       eyebrow: eyebrow,
+      grouped: grouped,
       groups: groups,
       onSelected: (value) => Navigator.pop(sheetContext, value),
       onCancel: () => Navigator.pop(sheetContext),
@@ -57,6 +61,7 @@ class AppActionMenuButton<T> extends StatelessWidget {
     required this.groups,
     required this.onSelected,
     this.eyebrow,
+    this.grouped = false,
     this.tooltip = 'Действия',
     this.enabled = true,
     this.icon = LucideIcons.ellipsis,
@@ -66,7 +71,7 @@ class AppActionMenuButton<T> extends StatelessWidget {
   final String? eyebrow;
   final List<List<AppMenuAction<T>>> groups;
   final FutureOr<void> Function(T) onSelected;
-  final bool enabled;
+  final bool enabled, grouped;
   final IconData icon;
   final Widget? child;
 
@@ -77,6 +82,7 @@ class AppActionMenuButton<T> extends StatelessWidget {
         context,
         title: title,
         eyebrow: eyebrow,
+        grouped: grouped,
         groups: groups,
       );
       if (value != null && context.mounted) {
@@ -114,9 +120,11 @@ class AppActionSheet<T> extends StatelessWidget {
     required this.onSelected,
     required this.onCancel,
     this.eyebrow,
+    this.grouped = false,
   });
   final String title;
   final String? eyebrow;
+  final bool grouped;
   final List<List<AppMenuAction<T>>> groups;
   final ValueChanged<T> onSelected;
   final VoidCallback onCancel;
@@ -179,24 +187,57 @@ class AppActionSheet<T> extends StatelessWidget {
                           style: TextStyle(color: colors.onSurfaceVariant),
                         ),
                       ),
-                    for (var index = 0; index < groups.length; index++) ...[
-                      if (index > 0)
+                    if (grouped)
+                      for (final group in groups)
                         Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(18),
+                            child: ColoredBox(
+                              color: AppColors.of(context).subtleSurface,
+                              child: Column(
+                                children: [
+                                  for (final (index, action)
+                                      in group.indexed) ...[
+                                    if (index > 0)
+                                      Divider(
+                                        height: 1,
+                                        indent: 44,
+                                        endIndent: 12,
+                                        color: AppColors.of(context).border,
+                                      ),
+                                    _AppActionRow<T>(
+                                      action: action,
+                                      grouped: true,
+                                      onTap: () => onSelected(action.value),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
                           ),
-                          child: Divider(
-                            height: 1,
-                            color: colors.outlineVariant.withValues(alpha: 0.5),
+                        )
+                    else
+                      for (var index = 0; index < groups.length; index++) ...[
+                        if (index > 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            child: Divider(
+                              height: 1,
+                              color: colors.outlineVariant.withValues(
+                                alpha: 0.5,
+                              ),
+                            ),
                           ),
-                        ),
-                      for (final action in groups[index])
-                        _AppActionRow<T>(
-                          action: action,
-                          onTap: () => onSelected(action.value),
-                        ),
-                    ],
+                        for (final action in groups[index])
+                          _AppActionRow<T>(
+                            action: action,
+                            onTap: () => onSelected(action.value),
+                          ),
+                      ],
                   ],
                 ),
               ),
@@ -213,7 +254,7 @@ class AppActionSheet<T> extends StatelessWidget {
                       alpha: 0.6,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(grouped ? 28 : 14),
                     ),
                     textStyle: GoogleFonts.inter(
                       fontSize: 15,
@@ -232,7 +273,12 @@ class AppActionSheet<T> extends StatelessWidget {
 }
 
 class _AppActionRow<T> extends StatelessWidget {
-  const _AppActionRow({required this.action, required this.onTap});
+  const _AppActionRow({
+    required this.action,
+    required this.onTap,
+    this.grouped = false,
+  });
+  final bool grouped;
   final AppMenuAction<T> action;
   final VoidCallback onTap;
 
@@ -263,23 +309,29 @@ class _AppActionRow<T> extends StatelessWidget {
           onTap: enabled ? onTap : null,
           borderRadius: BorderRadius.circular(14),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            padding: EdgeInsets.symmetric(
+              horizontal: grouped ? 14 : 12,
+              vertical: grouped ? 13 : 7,
+            ),
             child: Row(
               children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
+                if (grouped)
+                  Icon(action.icon, size: 19, color: foreground)
+                else
+                  Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: iconColor.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      action.icon,
+                      size: AppIconSizes.standard,
+                      color: iconColor,
+                    ),
                   ),
-                  child: Icon(
-                    action.icon,
-                    size: AppIconSizes.standard,
-                    color: iconColor,
-                  ),
-                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(

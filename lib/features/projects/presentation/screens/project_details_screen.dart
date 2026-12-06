@@ -5,7 +5,7 @@ import '../../../../core/theme/app_ui_tokens.dart';
 import '../../../kanban/presentation/widgets/board_style.dart';
 import '../../../storage/domain/entities/storage_scope.dart';
 import '../../../storage/domain/entities/storage_enums.dart';
-import '../../../../core/theme/app_icon_sizes.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_action_menu.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +15,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../kanban/presentation/widgets/kanban_board.dart';
+import '../../../kanban/presentation/widgets/project_task_filter_sheet.dart';
 import '../../../kanban/presentation/cubit/kanban_cubit.dart';
 import '../../../kanban/presentation/cubit/kanban_state.dart';
 import '../cubit/projects_cubit.dart';
@@ -137,7 +138,7 @@ class _ProjectDetailsScreenState extends State<ProjectDetailsScreen> {
                 primary: false,
                 toolbarHeight: 48,
                 leadingWidth: 48,
-                titleSpacing: 0,
+                titleSpacing: 6,
                 centerTitle: false,
                 titleTextStyle: AppTypography.title(
                   context,
@@ -154,25 +155,27 @@ class _ProjectDetailsScreenState extends State<ProjectDetailsScreen> {
                     : Colors.white,
                 surfaceTintColor: Colors.transparent,
                 leading: AppBackButton(onPressed: context.pop),
+                actionsPadding: const EdgeInsetsDirectional.only(end: 8),
                 actions: [
                   if (project != null) ...[
-                    IconButton(
-                      key: const Key('board-add-column'),
-                      tooltip: tr(context, 'Добавить колонку'),
-                      icon: const Icon(
-                        LucideIcons.plus,
-                        size: BoardStyle.iconSize,
+                    SizedBox.square(
+                      dimension: 44,
+                      child: ProjectTaskFilterButton(
+                        onPressed: () =>
+                            _boardKey.currentState?.showTaskFilters(),
                       ),
-                      onPressed: () =>
-                          _boardKey.currentState?.showCreateColumn(),
                     ),
-                    IconButton(
-                      tooltip: tr(context, 'Действия проекта'),
-                      icon: const Icon(
-                        LucideIcons.ellipsis,
-                        size: BoardStyle.iconSize,
+                    const SizedBox(width: 4),
+                    SizedBox.square(
+                      dimension: 44,
+                      child: IconButton(
+                        tooltip: tr(context, 'Действия проекта'),
+                        icon: const Icon(
+                          LucideIcons.settings,
+                          size: BoardStyle.iconSize,
+                        ),
+                        onPressed: () => _showProjectActions(project),
                       ),
-                      onPressed: () => _showProjectActions(project),
                     ),
                   ],
                 ],
@@ -243,6 +246,7 @@ class _ProjectSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return AppActionMenuButton<ProjectModel>(
       title: tr(context, 'Выбрать проект'),
       tooltip: tr(context, 'Выбрать проект'),
@@ -269,8 +273,17 @@ class _ProjectSwitcher extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SizedBox(width: 5),
-          const Icon(LucideIcons.chevronDown, size: AppIconSizes.standard),
+          const SizedBox(width: 8),
+          SizedBox.square(
+            dimension: 24,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.badgeSurface,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(LucideIcons.chevronDown, size: 14, color: colors.ink),
+            ),
+          ),
         ],
       ),
     );

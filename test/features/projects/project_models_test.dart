@@ -7,6 +7,39 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'project covers survive serialization and never inherit to children',
+    () {
+      const cover = '/project-covers/orbit.webp';
+      final project = ProjectDto.fromJson({
+        'id': 'parent',
+        'coverUrl': cover,
+        'children': [
+          {'id': 'child'},
+        ],
+      }).toEntity();
+      final roundTrip = ProjectDto.fromJson(
+        ProjectDto.fromEntity(project.copyWith(isPinned: true)).toJson(),
+      ).toEntity();
+      expect(roundTrip.coverUrl, cover);
+      expect(roundTrip.children.single.coverUrl, isNull);
+
+      final request = CreateProjectRequestDto.fromEntity(
+        const CreateProjectRequest(
+          code: 'QA',
+          name: 'Project',
+          workspaceId: 'space',
+          cover: 'orbit',
+        ),
+      );
+      expect(request.toJson()['cover'], 'orbit');
+      expect(
+        CreateProjectRequestDto.fromJson(request.toJson()).toEntity().cover,
+        'orbit',
+      );
+    },
+  );
+
+  test(
     'personal labels are included alongside shared labels and preserved after moving',
     () {
       final task = ProjectTaskDto.fromJson({

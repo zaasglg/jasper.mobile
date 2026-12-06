@@ -26,7 +26,8 @@ class ChatRepositoryImpl
         ChatActionsRepository,
         ChatInteractionRepository,
         ChatRefreshRepository,
-        ChatThreadActionsRepository {
+        ChatThreadActionsRepository,
+        ContactBlockRepository {
   ChatRepositoryImpl(this._dio, this._workspaceStorage, {String? workspaceId})
     : _scopedWorkspaceId = workspaceId;
   final String? _scopedWorkspaceId;
@@ -41,7 +42,10 @@ class ChatRepositoryImpl
   Future<void> _outboxWrites = Future.value();
   final _sendingClients = <String>{};
 
-  Future<String> _outboxKey() async {
+  String _directPath(String threadId) =>
+      'messages/direct/${Uri.encodeComponent(threadId)}';
+
+  Future<String> _outboxKey(String threadId) async {
     final token = await _outboxStorage.read(key: 'access_token');
     if (token == null) throw const ChatException('Требуется авторизация.');
     final claims =
@@ -53,7 +57,8 @@ class ChatRepositoryImpl
             as Map;
     final owner = claims['sub'] ?? claims['id'];
     if (owner == null) throw const ChatException('Требуется авторизация.');
-    return 'chat_outbox.v1.$owner.${await _workspaceId()}';
+    final scope = threadId.startsWith('dm:') ? 'direct' : await _workspaceId();
+    return 'chat_outbox.v1.$owner.$scope';
   }
 
   Future<List<ChatMessageModel>> _readOutbox(String key) async {
@@ -89,7 +94,7 @@ class ChatRepositoryImpl
 
   @override
   Future<List<ChatMessageModel>> pendingMessages(String threadId) async {
-    final key = await _outboxKey();
+    final key = await _outboxKey(threadId);
     await _outboxWrites;
     return (await _readOutbox(key))
         .where((e) => e.threadId == threadId)
@@ -105,7 +110,7 @@ class ChatRepositoryImpl
 
   @override
   Future<ChatMessageModel> enqueueMessage(String threadId, String text) async {
-    final key = await _outboxKey();
+    final key = await _outboxKey(threadId);
     final bytes = List<int>.generate(16, (_) => Random.secure().nextInt(256));
     bytes[6] = (bytes[6] & 15) | 64;
     bytes[8] = (bytes[8] & 63) | 128;
@@ -128,30 +133,25 @@ class ChatRepositoryImpl
 
   @override
   Future<ChatMessageModel> sendPending(ChatMessageModel message) async {
-    final key = await _outboxKey();
+    final direct = message.threadId.startsWith('dm:');
+    final key = await _outboxKey(message.threadId);
     if (!_sendingClients.add(message.clientId!)) {
       throw const ChatException('Отправка уже выполняется.');
     }
     try {
-      final user = await _dio.get<dynamic>('users/me');
-      final userId = _object(user.data, const [
-        'data',
-        'user',
-      ])['id']?.toString();
-      if (userId == null || userId.trim().isEmpty) {
-        throw const ChatException('Не удалось определить отправителя.');
-      }
       final payload = <String, dynamic>{
         'clientId': message.clientId,
-        'userId': userId,
-        'threadId': message.threadId,
-        'workspaceId': await _workspaceId(),
+        if (!direct) ...{
+          'userId': await _currentUserId(),
+          'threadId': message.threadId,
+          'workspaceId': await _workspaceId(),
+        },
         'kind': 'TEXT',
         'text': message.text,
       };
       Future<Response<dynamic>> post() => _dio
           .post<dynamic>(
-            'messages',
+            direct ? '${_directPath(message.threadId)}/history' : 'messages',
             options: Options(
               sendTimeout: const Duration(seconds: 20),
               receiveTimeout: const Duration(seconds: 20),
@@ -168,7 +168,8 @@ class ChatRepositoryImpl
         final messages = errors is List ? errors : [errors];
         // A validation rejection happens before creation. Never retry an
         // ambiguous failure without the server's deduplication identifier.
-        if (error.response?.statusCode != 400 ||
+        if (direct ||
+            error.response?.statusCode != 400 ||
             !messages.contains('property clientId should not exist')) {
           rethrow;
         }
@@ -187,7 +188,9 @@ class ChatRepositoryImpl
       await _savePending(key, message.copyWith(deliveryStatus: 'failed'));
       if (error is DioException) {
         final mapped = _chatError(error, 'Не удалось отправить сообщение.');
-        if (mapped.code == 'CHANNEL_ARCHIVED') throw mapped;
+        if (mapped.code == 'CHANNEL_ARCHIVED' || mapped.code == 'DM_BLOCKED') {
+          throw mapped;
+        }
       }
       rethrow;
     } finally {
@@ -302,6 +305,13 @@ class ChatRepositoryImpl
 
   @override
   Future<void> clearConversation(String threadId) async {
+    if (threadId.startsWith('dm:')) {
+      return _action(
+        'PATCH',
+        '${_directPath(threadId)}/preference',
+        data: {'action': 'clear'},
+      );
+    }
     final workspaceId = await _workspaceId();
     await _action(
       'POST',
@@ -320,13 +330,9 @@ class ChatRepositoryImpl
       throw const ChatException('Удалять можно только личные чаты.');
     }
     await _action(
-      'POST',
-      'messages/threads/clear',
-      data: {
-        'threadId': threadId,
-        'workspaceId': await _workspaceId(),
-        'keepVisible': false,
-      },
+      'PATCH',
+      '${_directPath(threadId)}/preference',
+      data: {'action': 'hide'},
     );
   }
 
@@ -427,15 +433,56 @@ class ChatRepositoryImpl
     );
   }
 
+  @override
+  Future<ContactBlockStatus> contactBlock(String peerId) =>
+      _requestContactBlock(peerId, 'GET');
+
+  @override
+  Future<ContactBlockStatus> setContactBlock(String peerId, bool blocked) =>
+      _requestContactBlock(peerId, blocked ? 'POST' : 'DELETE');
+
+  Future<ContactBlockStatus> _requestContactBlock(
+    String peerId,
+    String method,
+  ) async {
+    try {
+      final response = await _dio.request<Map<String, dynamic>>(
+        'messages/contacts/${Uri.encodeComponent(peerId)}/block',
+        options: Options(method: method, headers: _scopeHeaders),
+      );
+      final data = response.data;
+      if (data == null ||
+          data['blockedByMe'] is! bool ||
+          data['canInteract'] is! bool) {
+        throw const ChatException('Не удалось загрузить статус блокировки');
+      }
+      return (
+        blockedByMe: data['blockedByMe'] as bool,
+        canInteract: data['canInteract'] as bool,
+      );
+    } on DioException catch (error) {
+      throw _chatError(error, 'Не удалось загрузить статус блокировки');
+    }
+  }
+
+  @override
+  Future<void> deleteMessageForEveryone(String messageId) => _action(
+    'DELETE',
+    'messages/${Uri.encodeComponent(messageId)}',
+    queryParameters: {'forEveryone': true},
+  );
+
   Future<void> _action(
     String method,
     String path, {
     Map<String, dynamic>? data,
+    Map<String, dynamic>? queryParameters,
   }) async {
     try {
       await _dio.request<dynamic>(
         path,
         data: data,
+        queryParameters: queryParameters,
         options: Options(method: method, headers: _scopeHeaders),
       );
     } on DioException catch (error) {
@@ -456,11 +503,13 @@ class ChatRepositoryImpl
   Future<void> deleteMessage(String messageId) =>
       _action('DELETE', 'messages/${Uri.encodeComponent(messageId)}');
   @override
-  Future<void> markRead(String threadId) async => _action(
-    'POST',
-    'messages/threads/read',
-    data: {'threadId': threadId, 'workspaceId': await _workspaceId()},
-  );
+  Future<void> markRead(String threadId) async => threadId.startsWith('dm:')
+      ? _action('POST', '${_directPath(threadId)}/read')
+      : _action(
+          'POST',
+          'messages/threads/read',
+          data: {'threadId': threadId, 'workspaceId': await _workspaceId()},
+        );
   @override
   Future<void> renameChannel(String channelId, String name) => _action(
     'PATCH',
@@ -530,8 +579,13 @@ class ChatRepositoryImpl
       );
 
   @override
-  Future<List<ChatConversationModel>> getConversations() async =>
-      getWorkspaceConversations(await _workspaceId());
+  Future<List<ChatConversationModel>> getConversations() async {
+    final workspaceId = _scopedWorkspaceId ?? await _workspaceStorage.read();
+    if (workspaceId == null || workspaceId.isEmpty) {
+      return _getDirectConversations();
+    }
+    return getWorkspaceConversations(workspaceId);
+  }
 
   @override
   Future<List<ChatConversationModel>> getChannels({
@@ -593,29 +647,21 @@ class ChatRepositoryImpl
           options: options,
         ),
         _dio.get<dynamic>(
-          'users/messenger-candidates',
-          queryParameters: {'workspaceId': workspaceId},
-          options: options,
-        ),
-        _dio.get<dynamic>(
           'messages/threads',
           queryParameters: {'workspaceId': workspaceId},
           options: options,
         ),
-        _dio.get<dynamic>('users/me'),
       ]);
-      final currentUserId = _object(responses[3].data, const [
-        'data',
-        'user',
-      ])['id']?.toString();
-      if (currentUserId == null || currentUserId.trim().isEmpty) {
-        throw const ChatException(
-          'Не удалось определить текущего пользователя.',
-        );
-      }
+      final currentUserId = await _currentUserId();
+      final directConversations = await _getDirectConversations(currentUserId);
       final channels = _items(responses[0].data);
-      final users = _items(responses[1].data);
-      final threads = _items(responses[2].data);
+      final threads = _items(responses[1].data)
+          .whereType<Map>()
+          .where(
+            (item) => !(_threadId(Map<String, dynamic>.from(item)) ?? '')
+                .startsWith('dm:'),
+          )
+          .toList();
       try {
         if (threads.isNotEmpty) {
           final unreadResponse = await _dio.post<dynamic>(
@@ -671,24 +717,84 @@ class ChatRepositoryImpl
                   ),
                 );
         }),
-        ...users
-            .whereType<Map>()
-            .where((item) => item['id']?.toString() != currentUserId)
-            .where((item) => item['isActive'] != false)
-            .map((item) {
-              final json = Map<String, dynamic>.from(item);
-              final id = json['id']?.toString() ?? '';
-              return ChatConversationModel.fromUserJson(
-                json,
-                thread: _threadFor(threads, id, false, currentUserId),
-                currentUserId: currentUserId,
-              );
-            }),
+        ...directConversations,
       ];
       return result.where((item) => item.id.isNotEmpty).toList(growable: false);
     } on DioException catch (error) {
+      if (error.response?.statusCode == 403 ||
+          error.response?.statusCode == 404) {
+        return _getDirectConversations();
+      }
       throw _chatError(error, 'Не удалось загрузить чаты.');
     }
+  }
+
+  Future<String> _currentUserId() async {
+    final response = await _dio.get<dynamic>('users/me');
+    final id = _object(response.data, const ['data', 'user'])['id']?.toString();
+    if (id == null || id.trim().isEmpty) {
+      throw const ChatException('Не удалось определить текущего пользователя.');
+    }
+    return id;
+  }
+
+  Future<List<ChatConversationModel>> _getDirectConversations([
+    String? currentUserId,
+  ]) async {
+    try {
+      final userId = currentUserId ?? await _currentUserId();
+      final responses = await Future.wait([
+        _dio.get<dynamic>('users/direct-message-candidates'),
+        _dio.get<dynamic>('messages/direct'),
+      ]);
+      final users = <String, Map<String, dynamic>>{
+        for (final user in _items(responses[0].data).whereType<Map>())
+          if (user['id'] != null)
+            user['id'].toString(): Map<String, dynamic>.from(user),
+      };
+      final threads = <String, Map<String, dynamic>>{};
+      for (final thread in _items(responses[1].data).whereType<Map>()) {
+        final peer = thread['peer'];
+        if (peer is! Map || peer['id'] == null) continue;
+        final peerId = peer['id'].toString();
+        users.putIfAbsent(peerId, () => Map<String, dynamic>.from(peer));
+        threads[peerId] = Map<String, dynamic>.from(thread);
+      }
+      return [
+        for (final entry in users.entries)
+          ChatConversationModel.fromUserJson(
+            entry.value,
+            thread: threads[entry.key],
+            currentUserId: userId,
+          ),
+      ];
+    } on DioException catch (error) {
+      throw _chatError(error, 'Не удалось загрузить личные чаты.');
+    }
+  }
+
+  Future<Response<dynamic>> _getMessagePage(
+    String threadId, {
+    String? cursor,
+    int? take,
+  }) async {
+    if (threadId.startsWith('dm:')) {
+      return _dio.get<dynamic>(
+        '${_directPath(threadId)}/history',
+        queryParameters: {'cursor': ?cursor, 'take': ?take},
+      );
+    }
+    return _dio.get<dynamic>(
+      'messages',
+      options: Options(headers: _scopeHeaders),
+      queryParameters: {
+        'threadId': threadId,
+        'workspaceId': await _workspaceId(),
+        'cursor': ?cursor,
+        'take': ?take,
+        if (take != null) 'direction': 'backward',
+      },
+    );
   }
 
   @override
@@ -697,7 +803,6 @@ class ChatRepositoryImpl
     List<ChatMessageModel> previous,
   ) async {
     if (previous.isEmpty) return getMessages(threadId);
-    final workspaceId = await _workspaceId();
     final known = previous.map((message) => message.id).toSet();
     final recent = <String, ChatMessageModel>{};
     final cursors = <String>{};
@@ -705,16 +810,10 @@ class ChatRepositoryImpl
     bool reachedStart = false;
     try {
       while (true) {
-        final response = await _dio.get<dynamic>(
-          'messages',
-          options: Options(headers: _scopeHeaders),
-          queryParameters: {
-            'threadId': threadId,
-            'workspaceId': workspaceId,
-            'take': 100,
-            'direction': 'backward',
-            'cursor': ?cursor,
-          },
+        final response = await _getMessagePage(
+          threadId,
+          cursor: cursor,
+          take: 100,
         );
         final page = _items(response.data)
             .whereType<Map>()
@@ -754,6 +853,9 @@ class ChatRepositoryImpl
       };
       return merged.values.toList()..sort(_compareMessages);
     } on DioException catch (error) {
+      if (threadId.startsWith('dm:') && error.response?.statusCode == 404) {
+        return [];
+      }
       throw _chatError(error, 'Не удалось обновить сообщения.');
     }
   }
@@ -765,24 +867,42 @@ class ChatRepositoryImpl
 
   @override
   Future<List<ChatMessageModel>> getMessages(String threadId) async {
-    final workspaceId = await _workspaceId();
+    final direct = threadId.startsWith('dm:');
     try {
-      final response = await _dio.get<dynamic>(
-        'messages',
-        options: Options(headers: _scopeHeaders),
-        queryParameters: {'threadId': threadId, 'workspaceId': workspaceId},
-      );
-      return _items(response.data)
-          .whereType<Map>()
-          .map(
-            (item) =>
-                ChatMessageModel.fromJson(Map<String, dynamic>.from(item)),
-          )
-          .where(
-            (item) => item.text.isNotEmpty || item.kind != ChatMessageKind.text,
-          )
-          .toList(growable: false);
+      final messages = <ChatMessageModel>[];
+      final seenCursors = <String>{};
+      String? cursor;
+      do {
+        final response = await _getMessagePage(
+          threadId,
+          cursor: cursor,
+          take: direct ? 100 : null,
+        );
+        final raw = response.data;
+        messages.addAll(
+          _items(raw)
+              .whereType<Map>()
+              .map(
+                (item) =>
+                    ChatMessageModel.fromJson(Map<String, dynamic>.from(item)),
+              )
+              .where(
+                (message) =>
+                    message.text.isNotEmpty ||
+                    message.kind != ChatMessageKind.text,
+              ),
+        );
+        cursor = direct && raw is Map ? raw['nextCursor']?.toString() : null;
+        if (cursor != null && !seenCursors.add(cursor)) {
+          throw const ChatException('Сервер повторил страницу сообщений.');
+        }
+      } while (cursor != null);
+      if (direct) messages.sort(_compareMessages);
+      return messages;
     } on DioException catch (error) {
+      if (threadId.startsWith('dm:') && error.response?.statusCode == 404) {
+        return [];
+      }
       throw _chatError(error, 'Не удалось загрузить сообщения.');
     }
   }
@@ -820,18 +940,11 @@ class ChatRepositoryImpl
     String? mention,
     int? duration,
   }) async {
-    final workspaceId = await _workspaceId();
+    final direct =
+        conversation.threadId.startsWith('dm:') && kind != ChatMessageKind.call;
     try {
-      final user = await _dio.get<dynamic>('users/me');
-      final userId = _object(user.data, const [
-        'data',
-        'user',
-      ])['id']?.toString();
-      if (userId == null || userId.trim().isEmpty) {
-        throw const ChatException('Не удалось определить отправителя.');
-      }
       final response = await _dio.post<dynamic>(
-        'messages',
+        direct ? '${_directPath(conversation.threadId)}/history' : 'messages',
         // Voice and media travel as base64 inside the JSON body, so they need
         // the default 15-second send timeout extended as well.
         options: Options(
@@ -845,13 +958,17 @@ class ChatRepositoryImpl
         ),
         data: <String, dynamic>{
           'text': text,
-          'kind': kind.name.toUpperCase(),
-          'userId': userId,
+          'kind': kind == ChatMessageKind.videoMessage
+              ? 'VIDEO_MSG'
+              : kind.name.toUpperCase(),
           'transcript': ?transcript,
           'mention': ?mention,
           'duration': ?duration,
-          'workspaceId': workspaceId,
-          'threadId': conversation.threadId,
+          if (!direct) ...{
+            'userId': await _currentUserId(),
+            'workspaceId': await _workspaceId(),
+            'threadId': conversation.threadId,
+          },
         },
       );
       final payload = _object(response.data, const ['data', 'message']);
@@ -970,6 +1087,13 @@ class ChatRepositoryImpl
   ChatException _chatError(DioException error, String fallback) {
     final response = error.response;
     if (response?.statusCode == 403) {
+      final data = response?.data;
+      if (data is Map && data['code'] == 'DM_BLOCKED') {
+        return const ChatException(
+          'Отправка сообщений недоступна',
+          code: 'DM_BLOCKED',
+        );
+      }
       return const ChatException('Недостаточно прав для этого действия.');
     }
     final data = response?.data;

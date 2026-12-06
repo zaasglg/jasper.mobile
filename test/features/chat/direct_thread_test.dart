@@ -42,18 +42,13 @@ void main() {
     );
     await repository.clearConversation('dm:a:b');
     await repository.deleteConversation('dm:a:b');
-    expect(writes.map((r) => r.path), everyElement('messages/threads/clear'));
-    expect(writes.last.method, 'POST');
-    expect(writes.first.data, {
-      'threadId': 'dm:a:b',
-      'workspaceId': 'workspace',
-      'keepVisible': true,
-    });
-    expect(writes.last.data, {
-      'threadId': 'dm:a:b',
-      'workspaceId': 'workspace',
-      'keepVisible': false,
-    });
+    expect(
+      writes.map((r) => r.path),
+      everyElement('messages/direct/dm%3Aa%3Ab/preference'),
+    );
+    expect(writes.map((r) => r.method), everyElement('PATCH'));
+    expect(writes.first.data, {'action': 'clear'});
+    expect(writes.last.data, {'action': 'hide'});
     await expectLater(
       repository.deleteConversation('channel'),
       throwsA(isA<Exception>()),
@@ -73,20 +68,23 @@ void main() {
               final data = <String, dynamic>{
                 'channels': <dynamic>[],
                 'users/me': {'id': 'z'},
-                'users/messenger-candidates': [
-                  {'id': 'z', 'name': 'Me'},
+                'users/direct-message-candidates': [
                   {'id': 'a', 'name': 'Peer'},
                 ],
-                'messages/threads': existing
+                'messages/threads': [],
+                'messages/direct': existing
                     ? [
-                        {'threadId': 'dm:a:z', 'unreadCount': 3},
+                        {
+                          'threadId': 'dm:a:z',
+                          'unreadCount': 3,
+                          'peer': {'id': 'a', 'name': 'Peer'},
+                        },
                       ]
                     : <dynamic>[],
-                'messages': <dynamic>[],
+                'messages/direct/dm%3Aa%3Az/history': {'data': <dynamic>[]},
               };
-              if (options.path == 'messages') {
-                expect(options.queryParameters['threadId'], 'dm:a:z');
-                expect(options.queryParameters['workspaceId'], 'workspace');
+              if (options.path.endsWith('/history')) {
+                expect(options.queryParameters, isNot(contains('workspaceId')));
               }
               handler.resolve(
                 Response(requestOptions: options, data: data[options.path]),

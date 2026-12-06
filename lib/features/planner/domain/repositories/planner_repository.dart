@@ -1,3 +1,4 @@
+import '../entities/planner_checklist_source.dart';
 import '../../../tasks/data/models/task_detail_model.dart';
 import '../../data/models/planner_item_model.dart';
 
@@ -32,6 +33,14 @@ abstract interface class PlannerRepository {
     required DateTime? scheduledAt,
     DateTime? plannedDate,
     required int durationMinutes,
+  });
+}
+
+abstract interface class PlannerChecklistRepository {
+  Future<void> addChecklistItem({
+    required PlannerChecklistSource source,
+    required String text,
+    required DateTime scheduledAt,
   });
 }
 

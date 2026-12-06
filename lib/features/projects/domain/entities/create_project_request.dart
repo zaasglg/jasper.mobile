@@ -8,6 +8,7 @@ class CreateProjectRequest extends Equatable {
     this.start,
     this.end,
     this.description,
+    this.cover,
     this.progress = 0,
     this.parentId,
     this.isPinned = false,
@@ -16,6 +17,7 @@ class CreateProjectRequest extends Equatable {
   final String code;
   final String name;
   final String? description;
+  final String? cover;
   final String workspaceId;
   final DateTime? start;
   final DateTime? end;
@@ -27,6 +29,7 @@ class CreateProjectRequest extends Equatable {
     String? code,
     String? name,
     String? description,
+    String? cover,
     String? workspaceId,
     DateTime? start,
     DateTime? end,
@@ -38,6 +41,7 @@ class CreateProjectRequest extends Equatable {
       code: code ?? this.code,
       name: name ?? this.name,
       description: description ?? this.description,
+      cover: cover ?? this.cover,
       workspaceId: workspaceId ?? this.workspaceId,
       start: start ?? this.start,
       end: end ?? this.end,
@@ -52,6 +56,7 @@ class CreateProjectRequest extends Equatable {
     code,
     name,
     description,
+    cover,
     workspaceId,
     start,
     end,

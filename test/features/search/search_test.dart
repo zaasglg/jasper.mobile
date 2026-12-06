@@ -118,6 +118,10 @@ void main() {
   testWidgets('search waits for typing, displays results and clears', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(360, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final repository = _Repository();
     final cubit = SearchCubit(repository, 'workspace');
     addTearDown(cubit.close);
@@ -153,10 +157,29 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Отчёт команды'), findsOneWidget);
+    expect(find.text('Все (1)'), findsOneWidget);
+    final numberedFilter = find.text('Номер # (0)');
+    await tester.ensureVisible(numberedFilter);
+    await tester.pumpAndSettle();
+    await tester.tap(numberedFilter);
+    await tester.pumpAndSettle();
+    expect(find.text('Отчёт команды'), findsNothing);
+    await tester.tap(find.text('Показать все'));
+    await tester.pumpAndSettle();
+    expect(find.text('Отчёт команды'), findsOneWidget);
     await tester.tap(find.byTooltip('Очистить поиск'));
     await tester.pumpAndSettle();
     expect(find.text('Найдите нужное'), findsOneWidget);
     expect(find.text('Отчёт команды'), findsNothing);
+    await tester.enterText(
+      find.byKey(const Key('global-search-input')),
+      '#123',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(repository.pending.containsKey('#123'), isTrue);
+    repository.pending['#123']!.complete(const SearchResults());
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 }

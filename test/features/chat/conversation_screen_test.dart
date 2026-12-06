@@ -4,6 +4,7 @@ import 'package:jospar/features/profile/domain/repositories/profile_repository.d
 import 'package:jospar/features/profile/domain/entities/user_profile.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jospar/features/calls/presentation/call_cubit.dart';
 import 'package:jospar/features/chat/data/models/chat_conversation_model.dart';
 import 'package:jospar/features/chat/data/models/chat_message_model.dart';
 import 'package:jospar/features/chat/domain/repositories/chat_repository.dart';
@@ -12,6 +13,94 @@ import 'package:jospar/features/chat/presentation/screens/conversation_screen.da
 import 'package:jospar/core/widgets/user_avatar.dart';
 
 void main() {
+  testWidgets(
+    'direct chat call buttons have matching tap targets and centers',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      sl.registerSingleton<CallCubit>(_HeaderCallCubit());
+      addTearDown(() => sl.unregister<CallCubit>());
+
+      const chat = ChatConversationModel(
+        id: 'peer',
+        threadId: 'dm:me:peer',
+        title: 'Собеседник',
+        isChannel: false,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider(
+            create: (_) =>
+                ConversationCubit(_BlockChatRepository(), chat)..load(),
+            child: const ConversationScreen(conversation: chat),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final audio = find.ancestor(
+        of: find.byTooltip('Аудиозвонок'),
+        matching: find.byType(IconButton),
+      );
+      final video = find.ancestor(
+        of: find.byTooltip('Видеозвонок'),
+        matching: find.byType(IconButton),
+      );
+      expect(tester.getSize(audio), tester.getSize(video));
+      expect(tester.getSize(audio).width, greaterThanOrEqualTo(48));
+      expect(tester.getCenter(audio).dy, tester.getCenter(video).dy);
+
+      final audioIcon = find.descendant(of: audio, matching: find.byType(Icon));
+      final videoIcon = find.descendant(of: video, matching: find.byType(Icon));
+      expect(tester.getCenter(audioIcon).dy, tester.getCenter(videoIcon).dy);
+      expect(
+        tester.getSize(videoIcon).height,
+        greaterThan(tester.getSize(audioIcon).height),
+      );
+    },
+  );
+
+  testWidgets(
+    'direct contact block in the more menu uses confirmation and restores the composer',
+    (tester) async {
+      const chat = ChatConversationModel(
+        id: 'peer',
+        threadId: 'dm:me:peer',
+        title: 'Собеседник',
+        isChannel: false,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider(
+            create: (_) =>
+                ConversationCubit(_BlockChatRepository(), chat)..load(),
+            child: const ConversationScreen(conversation: chat),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Заблокировать контакт'), findsNothing);
+      await tester.tap(find.byKey(const Key('conversation-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Заблокировать контакт'));
+      await tester.pumpAndSettle();
+      expect(find.text('Заблокировать контакт?'), findsOneWidget);
+      await tester.tap(find.text('Заблокировать контакт'));
+      await tester.pumpAndSettle();
+      expect(find.text('Отправка сообщений недоступна'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byTooltip('Разблокировать контакт'), findsNothing);
+      await tester.tap(find.byKey(const Key('conversation-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Разблокировать контакт'));
+      await tester.pumpAndSettle();
+      expect(find.text('Отправка сообщений недоступна'), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'compact bubbles group authors and search filters the conversation',
     (tester) async {
@@ -498,3 +587,23 @@ class _ProfileRepository implements ProfileRepository {
   Future<UserProfile> getCurrentUser() async =>
       const UserProfile(id: 'me', name: 'Ердаулет', email: 'me@example.test');
 }
+
+class _BlockChatRepository extends _FakeChatRepository
+    implements ContactBlockRepository {
+  bool _blocked = false;
+
+  @override
+  Future<ContactBlockStatus> contactBlock(String peerId) async =>
+      (blockedByMe: _blocked, canInteract: !_blocked);
+
+  @override
+  Future<ContactBlockStatus> setContactBlock(String peerId, bool blocked) {
+    _blocked = blocked;
+    return contactBlock(peerId);
+  }
+
+  @override
+  Future<void> deleteMessageForEveryone(String messageId) async {}
+}
+
+class _HeaderCallCubit extends Fake implements CallCubit {}

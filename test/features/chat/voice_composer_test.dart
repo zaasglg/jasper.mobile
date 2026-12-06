@@ -55,6 +55,10 @@ void main() {
   testWidgets('gallery attachment invokes only the gallery action', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     var gallery = 0;
     var files = 0;
     var video = 0;
@@ -75,7 +79,13 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byKey(const Key('chat-attachments')));
+    final attachments = find.byKey(const Key('chat-attachments'));
+    final microphone = find.byKey(const Key('voice-record'));
+    expect(tester.getSize(attachments), const Size.square(48));
+    expect(tester.getSize(microphone), const Size.square(48));
+    expect(tester.getCenter(attachments).dy, tester.getCenter(microphone).dy);
+    expect(tester.takeException(), isNull);
+    await tester.tap(attachments);
     await tester.pumpAndSettle();
     expect(find.text('Фото и видео'), findsOneWidget);
     expect(find.text('Файлы'), findsOneWidget);

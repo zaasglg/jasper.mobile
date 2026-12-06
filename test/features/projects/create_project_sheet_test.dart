@@ -87,12 +87,17 @@ void main() {
     await tester.tap(find.text('Поддержка').last);
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.byTooltip('Космос'));
+    await tester.tap(find.byTooltip('Космос'));
+    await tester.pumpAndSettle();
+
     await tester.ensureVisible(find.byKey(const Key('submit_project_button')));
     await tester.tap(find.byKey(const Key('submit_project_button')));
     await tester.pumpAndSettle();
 
     expect(repository.createCalls, 1);
     expect(repository.lastRequest?.workspaceId, support.id);
+    expect(repository.lastRequest?.cover, 'orbit');
     expect(repository.lastRequest?.code, startsWith('PRJ-'));
     expect(repository.lastRequest?.progress, 0);
     expect(repository.lastRequest?.isPinned, isFalse);

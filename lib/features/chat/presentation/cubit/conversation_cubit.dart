@@ -20,6 +20,9 @@ class ConversationState extends Equatable {
     this.error,
     this.replyTo,
     this.typingUsers = const [],
+    this.contactBlock,
+    this.updatingContactBlock = false,
+    this.contactBlockUnavailable = false,
   });
   final ChatConversationModel? channel;
   final bool resolvingChannel;
@@ -29,6 +32,9 @@ class ConversationState extends Equatable {
   final String? error;
   final ChatMessageModel? replyTo;
   final List<ChatTypingUser> typingUsers;
+  final ContactBlockStatus? contactBlock;
+  final bool updatingContactBlock;
+  final bool contactBlockUnavailable;
 
   @override
   List<Object?> get props => [
@@ -40,6 +46,9 @@ class ConversationState extends Equatable {
     error,
     replyTo,
     typingUsers,
+    contactBlock,
+    updatingContactBlock,
+    contactBlockUnavailable,
   ];
 
   ConversationState copyWith({
@@ -53,6 +62,9 @@ class ConversationState extends Equatable {
     ChatMessageModel? replyTo,
     bool clearReply = false,
     List<ChatTypingUser>? typingUsers,
+    ContactBlockStatus? contactBlock,
+    bool? updatingContactBlock,
+    bool? contactBlockUnavailable,
   }) => ConversationState(
     channel: channel ?? this.channel,
     resolvingChannel: resolvingChannel ?? this.resolvingChannel,
@@ -62,6 +74,10 @@ class ConversationState extends Equatable {
     error: clearError ? null : error ?? this.error,
     replyTo: clearReply ? null : replyTo ?? this.replyTo,
     typingUsers: typingUsers ?? this.typingUsers,
+    contactBlock: contactBlock ?? this.contactBlock,
+    updatingContactBlock: updatingContactBlock ?? this.updatingContactBlock,
+    contactBlockUnavailable:
+        contactBlockUnavailable ?? this.contactBlockUnavailable,
   );
 }
 
@@ -127,7 +143,82 @@ class ConversationCubit extends Cubit<ConversationState> {
       !_invalidated &&
       !isClosed &&
       !state.resolvingChannel &&
-      !conversation.isReadOnly;
+      !conversation.isReadOnly &&
+      (!supportsContactBlock || state.contactBlock?.canInteract == true);
+
+  bool get supportsContactBlock =>
+      _repository is ContactBlockRepository &&
+      !conversation.isChannel &&
+      conversation.threadId.startsWith('dm:') &&
+      conversation.id.isNotEmpty;
+  bool get contactBlocked => state.contactBlock?.canInteract == false;
+  int _blockGeneration = 0;
+
+  void _applyContactBlock(ContactBlockStatus status) {
+    emit(
+      state.copyWith(
+        contactBlock: status,
+        contactBlockUnavailable: false,
+        clearReply: !status.canInteract,
+        typingUsers: status.canInteract ? null : const [],
+      ),
+    );
+    _typing?.setActive(_active && canWrite);
+  }
+
+  Future<void> refreshContactBlock() async {
+    if (!supportsContactBlock ||
+        isClosed ||
+        _invalidated ||
+        state.updatingContactBlock) {
+      return;
+    }
+    final generation = ++_blockGeneration;
+    try {
+      final status = await (_repository as ContactBlockRepository).contactBlock(
+        conversation.id,
+      );
+      if (!isClosed && !_invalidated && generation == _blockGeneration) {
+        _applyContactBlock(status);
+      }
+    } on ChatException {
+      if (!isClosed &&
+          !_invalidated &&
+          generation == _blockGeneration &&
+          state.contactBlock == null) {
+        emit(state.copyWith(contactBlockUnavailable: true));
+      }
+    }
+  }
+
+  Future<bool> setContactBlock(bool blocked) async {
+    final status = state.contactBlock;
+    if (!supportsContactBlock ||
+        status == null ||
+        state.updatingContactBlock ||
+        _invalidated ||
+        isClosed) {
+      return false;
+    }
+    if (status.blockedByMe == blocked) return true;
+    ++_blockGeneration;
+    emit(state.copyWith(updatingContactBlock: true));
+    try {
+      final updated = await (_repository as ContactBlockRepository)
+          .setContactBlock(conversation.id, blocked);
+      if (isClosed || _invalidated) return false;
+      _applyContactBlock(updated);
+      notifyChatListChanges();
+      return true;
+    } on ChatException {
+      return false;
+    } finally {
+      if (!isClosed && !_invalidated) {
+        emit(state.copyWith(updatingContactBlock: false));
+      }
+    }
+  }
+
   int _channelGeneration = 0;
 
   void _onChannelsChanged() {
@@ -182,6 +273,19 @@ class ConversationCubit extends Cubit<ConversationState> {
   }
 
   void _handleArchiveConflict(Object error, int revision) {
+    if (error is ChatException &&
+        error.code == 'DM_BLOCKED' &&
+        supportsContactBlock &&
+        !isClosed &&
+        !_invalidated &&
+        revision == _revision) {
+      _applyContactBlock((
+        blockedByMe: state.contactBlock?.blockedByMe ?? false,
+        canInteract: false,
+      ));
+      unawaited(refreshContactBlock());
+      return;
+    }
     if (error is! ChatException ||
         error.code != 'CHANNEL_ARCHIVED' ||
         isClosed ||
@@ -319,7 +423,8 @@ class ConversationCubit extends Cubit<ConversationState> {
       _changed();
       return true;
     } catch (error) {
-      if (error is ChatException && error.code == 'CHANNEL_ARCHIVED') {
+      if (error is ChatException &&
+          (error.code == 'CHANNEL_ARCHIVED' || error.code == 'DM_BLOCKED')) {
         notifyChannelArchiveChanges();
       }
       if (!isClosed && revision == _revision) {
@@ -352,7 +457,13 @@ class ConversationCubit extends Cubit<ConversationState> {
       return false;
     }
     final repository = _repository;
-    if (!canWrite || repository is! ChatActionsRepository || state.isSending) {
+    final deleteForEveryone =
+        contactBlocked &&
+        action == 'delete' &&
+        repository is ContactBlockRepository;
+    if ((!canWrite && !deleteForEveryone) ||
+        repository is! ChatActionsRepository ||
+        state.isSending) {
       return false;
     }
     _mutating();
@@ -364,6 +475,10 @@ class ConversationCubit extends Cubit<ConversationState> {
         await actions.toggleFavorite(id);
       } else if (action == 'edit' && text != null && text.trim().isNotEmpty) {
         await actions.editMessage(id, text);
+      } else if (deleteForEveryone) {
+        await (repository as ContactBlockRepository).deleteMessageForEveryone(
+          id,
+        );
       } else if (action == 'delete') {
         await actions.deleteMessage(id);
       } else {
@@ -407,6 +522,7 @@ class ConversationCubit extends Cubit<ConversationState> {
       return;
     }
     _loading = true;
+    unawaited(refreshContactBlock());
     final revision = _revision;
     if (!silent) emit(state.copyWith(isLoading: true, clearError: true));
     try {

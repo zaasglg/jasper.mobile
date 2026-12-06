@@ -391,6 +391,23 @@ class TaskCommentModel extends Equatable {
           )
           .toList();
 
+  bool get isEdited => raw['edited'] == true;
+
+  bool withinActionWindow(DateTime now) {
+    final sentAt = DateTime.tryParse(time);
+    if (sentAt == null || sentAt.isAfter(now)) return false;
+    return now.difference(sentAt) < const Duration(hours: 1) &&
+        !isDeleted &&
+        raw['call'] == null &&
+        raw['audioDataUrl'] == null &&
+        !text.startsWith('[[audio:');
+  }
+
+  List<Map<String, Object?>> get reactions => _modelList(
+    raw['reactions'],
+    (value) => Map<String, Object?>.from(value),
+  ).where((reaction) => reaction['emoji'] is String).toList();
+
   bool get isDeleted => deletedAt != null;
 
   Map<String, dynamic> toJson() => <String, dynamic>{

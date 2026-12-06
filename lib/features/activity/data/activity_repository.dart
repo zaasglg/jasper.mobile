@@ -286,6 +286,25 @@ class ActivityRepository {
       if (saved != null) return saved.map(ActivityEntry.fromJson).toList();
     }
 
+    if (kind == ActivityKind.notifications) {
+      try {
+        final response = await dio.get<dynamic>(
+          'activity-log',
+          queryParameters: {...params, 'feed': 'notifications', 'limit': 50},
+          options: options,
+        );
+        for (final item in _items(response.data)) {
+          final metadata = item['metadata'];
+          if (metadata is Map &&
+              metadata['notificationKind'] == 'messenger.contactBlocked') {
+            items.add({...item, 'text': item['description']});
+          }
+        }
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        if (status != 403 && status != 404) rethrow;
+      }
+    }
     if (kind == ActivityKind.notifications || kind == ActivityKind.mentions) {
       final result = await Future.wait([
         dio.get<dynamic>(

@@ -1,10 +1,12 @@
 import '../../../tasks/data/models/task_detail_model.dart';
 import 'package:dio/dio.dart';
+import '../../domain/entities/planner_checklist_source.dart';
 import '../../domain/repositories/planner_repository.dart';
 import '../../domain/utils/planner_dates.dart';
 import '../models/planner_item_model.dart';
 
-class PlannerRepositoryImpl implements PlannerRepository {
+class PlannerRepositoryImpl
+    implements PlannerRepository, PlannerChecklistRepository {
   const PlannerRepositoryImpl(this._dio);
   final Dio _dio;
 
@@ -83,6 +85,34 @@ class PlannerRepositoryImpl implements PlannerRepository {
     }
     final object = data['data'] is Map ? data['data'] as Map : data;
     return PlannerItemModel.fromJson(Map<String, dynamic>.from(object));
+  });
+
+  @override
+  Future<void> addChecklistItem({
+    required PlannerChecklistSource source,
+    required String text,
+    required DateTime scheduledAt,
+  }) => _request(() async {
+    final title = text.trim();
+    if (title.isEmpty) return;
+    await _dio.post<dynamic>(
+      'project-planner/account/tasks',
+      data: {
+        'title': String.fromCharCodes(title.runes.take(500)),
+        'description': text,
+        'scheduledAt': scheduledAt.toUtc().toIso8601String(),
+        'hasTime': true,
+        'durationMinutes': 30,
+        'icon': 'checklist',
+        'checklistSource': {
+          'taskId': source.taskId,
+          'projectId': source.projectId,
+          'checklistId': source.checklistId,
+          'itemId': source.itemId,
+          'sectionId': ?source.sectionId,
+        },
+      },
+    );
   });
 
   @override

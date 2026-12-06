@@ -31,6 +31,7 @@ class ProjectTaskModel extends Equatable {
     this.resources,
     this.checklistCompleted = 0,
     this.checklistTotal = 0,
+    this.creator,
     this.assignees = const <TaskAssigneeModel>[],
     this.epics = const <TaskEpicModel>[],
     this.labels = const <TaskLabelModel>[],
@@ -62,6 +63,7 @@ class ProjectTaskModel extends Equatable {
 
   final int checklistCompleted;
   final int checklistTotal;
+  final TaskAssigneeModel? creator;
   final List<TaskAssigneeModel> assignees;
   final List<TaskEpicModel> epics;
   final List<TaskLabelModel> labels;
@@ -110,6 +112,7 @@ class ProjectTaskModel extends Equatable {
     List<TaskResourceModel>? resources,
     int? checklistCompleted,
     int? checklistTotal,
+    TaskAssigneeModel? creator,
     List<TaskAssigneeModel>? assignees,
     List<TaskEpicModel>? epics,
     List<TaskLabelModel>? labels,
@@ -138,6 +141,7 @@ class ProjectTaskModel extends Equatable {
       resources: resources ?? this.resources,
       checklistCompleted: checklistCompleted ?? this.checklistCompleted,
       checklistTotal: checklistTotal ?? this.checklistTotal,
+      creator: creator ?? this.creator,
       assignees: assignees ?? this.assignees,
       epics: epics ?? this.epics,
       labels: labels ?? this.labels,
@@ -169,6 +173,7 @@ class ProjectTaskModel extends Equatable {
     resources,
     checklistCompleted,
     checklistTotal,
+    creator,
     assignees,
     epics,
     labels,

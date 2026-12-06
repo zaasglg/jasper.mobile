@@ -1,10 +1,15 @@
+import 'package:jospar/features/tasks/presentation/widgets/task_checklists_editor.dart';
+import 'package:jospar/features/tasks/presentation/cubit/task_details_state.dart';
+import 'package:jospar/core/di/service_locator.dart';
+import 'package:jospar/features/planner/domain/entities/planner_checklist_source.dart';
+import 'package:jospar/features/planner/domain/repositories/planner_repository.dart';
 import 'task_test_app.dart';
 import 'package:jospar/features/projects/domain/entities/project_task_model.dart';
 import 'package:jospar/features/projects/domain/entities/task_assignee_model.dart';
 import 'package:jospar/features/projects/domain/entities/task_epic_model.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:jospar/core/widgets/app_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/core/theme/app_theme.dart';
@@ -118,9 +123,48 @@ void main() {
     },
   );
 
+  testWidgets('short discussion fits its messages', (tester) async {
+    final cubit = TaskDetailsCubit(
+      _DiscussionRepository(commentCount: 1),
+      _ProfileRepository(),
+    );
+    addTearDown(cubit.close);
+    await cubit.load('task-1');
+    await tester.pumpWidget(
+      TaskTestApp(
+        home: BlocProvider.value(
+          value: cubit,
+          child: const TaskDetailsScreen(taskId: 'task-1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final messages = find.byKey(const PageStorageKey('discussion-messages'));
+    await tester.scrollUntilVisible(
+      messages,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final list = tester.state<ScrollableState>(
+      find.descendant(of: messages, matching: find.byType(Scrollable)),
+    );
+    expect(list.position.maxScrollExtent, 0);
+    expect(tester.getSize(messages).height, lessThan(150));
+  });
+
   testWidgets(
     'discussion places own messages right and others left by user id',
     (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(highContrast: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      tester.platformDispatcher.supportsShowingSystemContextMenu = true;
+      addTearDown(
+        tester.platformDispatcher.resetSupportsShowingSystemContextMenu,
+      );
+
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -168,23 +212,19 @@ void main() {
             .alignment,
         Alignment.centerLeft,
       );
-      expect(find.text('Вы'), findsOneWidget);
+      expect(find.text('Вы'), findsNothing);
       expect(
         tester.widget<Text>(find.text('Моё сообщение')).style!.color,
         const AppPalette(true).ink,
       );
       final bubble = tester.widget<Container>(
-        find
-            .ancestor(of: find.text('Вы'), matching: find.byType(Container))
-            .first,
+        find.byKey(const ValueKey('comment-bubble-own')),
       );
+      final decoration = bubble.decoration! as BoxDecoration;
+      expect(decoration.color, const AppPalette(true).outgoingMessage);
       expect(
-        (bubble.decoration! as BoxDecoration).color,
-        const AppPalette(true).outgoingMessage,
-      );
-      expect(
-        tester.widget<Text>(find.text('Вы')).style!.color,
-        const AppPalette(true).accent,
+        (decoration.borderRadius! as BorderRadius).bottomRight,
+        const Radius.circular(6),
       );
 
       final disclosure = find.byKey(
@@ -206,110 +246,362 @@ void main() {
       await tester.tap(header);
       await tester.pumpAndSettle();
       expect(tester.widget<Icon>(disclosure).icon, LucideIcons.chevronRight);
+      expect(find.byKey(const Key('discussion-docked')), findsNothing);
       await tester.tap(header);
       await tester.pumpAndSettle();
       expect(tester.widget<Icon>(disclosure).icon, LucideIcons.chevronDown);
+      final messages = find.byKey(const PageStorageKey('discussion-messages'));
+      expect(tester.getSize(messages).height, closeTo(568 * .52, .01));
       tester.platformDispatcher.textScaleFactorTestValue = 1.8;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpAndSettle();
+      final input = find.byKey(const Key('discussion_input'));
+      expect(
+        tester.getBottomLeft(find.byKey(const Key('discussion-docked'))).dy,
+        568,
+      );
+      expect(tester.widget<TextField>(input).focusNode!.hasFocus, isFalse);
+      for (final key in ['discussion_attach', 'discussion_send']) {
+        expect(tester.getSize(find.byKey(Key(key))), const Size.square(54));
+      }
+      expect(tester.getSize(input).height, greaterThanOrEqualTo(54));
+
+      await tester.ensureVisible(input);
+      await tester.enterText(input, 'Проверь');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 120);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      final dock = find.byKey(const Key('discussion-docked'));
+      expect(dock, findsOneWidget);
+      expect(tester.getBottomLeft(dock).dy, 568 - 120);
+      final pinnedPosition = tester.getCenter(input);
+      final pageScroll = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      pageScroll.position.jumpTo(pageScroll.position.pixels - 24);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(input), pinnedPosition);
+
+      final field = tester.widget<TextField>(input);
+      final editable = tester.state<EditableTextState>(
+        find.descendant(of: input, matching: find.byType(EditableText)),
+      );
+      expect(
+        field.contextMenuBuilder?.call(editable.context, editable),
+        isA<AdaptiveTextSelectionToolbar>(),
+      );
+      await tester.enterText(input, 'Проверь, @Али');
+      await tester.pumpAndSettle();
+      final suggestions = find.byKey(const Key('discussion-mentions'));
+      final person = find.descendant(
+        of: suggestions,
+        matching: find.text('Алина'),
+      );
+      await tester.ensureVisible(person);
+      expect(
+        tester.getBottomLeft(suggestions).dy,
+        lessThan(tester.getTopLeft(input).dy),
+      );
+      await tester.tap(person);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(input).controller!.text,
+        'Проверь, @Алина ',
+      );
+      expect(suggestions, findsNothing);
+      await tester.ensureVisible(find.byKey(const Key('discussion_send')));
+      await tester.tap(find.byKey(const Key('discussion_send')));
+      await tester.pumpAndSettle();
+      expect(cubit.state.detail.comments.last.text, 'Проверь, @[Алина]');
+      await tester.scrollUntilVisible(
+        messages,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final messageScroll = tester.state<ScrollableState>(
+        find.descendant(of: messages, matching: find.byType(Scrollable)),
+      );
+      expect(messageScroll.position.maxScrollExtent, greaterThan(0));
+      messageScroll.position.jumpTo(messageScroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(find.text('Проверь, @Алина'), findsOneWidget);
+      expect(find.byKey(const ValueKey('comment-reply-own')), findsNothing);
+      messageScroll.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      final reply = find.byKey(const ValueKey('comment-bubble-other'));
+      await Scrollable.ensureVisible(tester.element(reply), alignment: .5);
+      await tester.enterText(input, 'Есть уточнение');
+      tester.widget<TextField>(input).focusNode!.unfocus();
+      tester.view.resetViewInsets();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+      await Scrollable.ensureVisible(tester.element(reply), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.longPress(reply);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ответить'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(input).controller!.text,
+        'Есть уточнение @Алина ',
+      );
+      expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+
+      tester.widget<TextField>(input).focusNode!.unfocus();
+      tester.view.resetViewInsets();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
+      final ownActions = find.byKey(const ValueKey('comment-bubble-own'));
+      final otherActions = find.byKey(const ValueKey('comment-bubble-other'));
+      expect(
+        find.byKey(const ValueKey('comment-actions-unknown')),
+        findsNothing,
+      );
+      messageScroll.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await Scrollable.ensureVisible(tester.element(ownActions), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.longPress(ownActions);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Редактировать'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('comment-edit-input')),
+        'Исправленный комментарий',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Сохранить'));
+      await tester.pumpAndSettle();
+      expect(
+        cubit.state.detail.comments.first.text,
+        'Исправленный комментарий',
+      );
+      expect(cubit.state.detail.comments.first.isEdited, isTrue);
+      expect(await cubit.editComment('own', 'Вторая правка'), isFalse);
+      expect(await cubit.editComment('other', 'Чужая правка'), isFalse);
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+
+      await Scrollable.ensureVisible(
+        tester.element(otherActions),
+        alignment: .5,
+      );
+      await tester.pumpAndSettle();
+      await tester.longPress(otherActions);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('discussion_composer')),
+          matching: find.byType(LiquidGlassContainer),
+        ),
+        findsNWidgets(3),
+      );
+      final reactionButton = find.byTooltip('👍').hitTestable().last;
+      final previewFinder = find.byKey(const ValueKey('comment-preview-other'));
+      final preview = tester.getRect(previewFinder);
+      final previewBody = tester.widget<RichText>(
+        find.descendant(
+          of: previewFinder,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is RichText &&
+                widget.text.toPlainText().startsWith('Ответ другого участника'),
+          ),
+        ),
+      );
+      expect(
+        previewBody.text.style?.decoration,
+        isNot(TextDecoration.underline),
+      );
+      expect(
+        tester.getRect(find.byKey(const Key('comment-reaction-tray'))).bottom,
+        lessThan(preview.top),
+      );
+      expect(
+        tester.getRect(find.byKey(const Key('comment-context-actions'))).top,
+        greaterThan(preview.bottom),
+      );
+      await tester.tap(reactionButton);
+      await tester.pumpAndSettle();
+      final reacted = cubit.state.detail.comments.firstWhere(
+        (comment) => comment.id == 'other',
+      );
+      expect(reacted.reactions.single['emoji'], '👍');
+      expect(reacted.reactions.single['authors'], ['Данияр Исаев']);
+      final savedReaction = find.byKey(const ValueKey('comment-reaction-👍'));
+      expect(
+        find.descendant(of: savedReaction, matching: find.text('1')),
+        findsNothing,
+      );
+      final bubbleBounds = tester.getRect(otherActions);
+      final reactionBounds = tester.getRect(savedReaction);
+      expect(reactionBounds.top, lessThan(bubbleBounds.bottom));
+      expect(reactionBounds.bottom, greaterThan(bubbleBounds.bottom));
+      expect(await cubit.toggleCommentReaction('other', '👏'), isTrue);
+      await tester.pumpAndSettle();
+      final secondReaction = find.byKey(const ValueKey('comment-reaction-👏'));
+      expect(savedReaction, findsNothing);
+      expect(secondReaction, findsOneWidget);
+      await tester.tap(secondReaction);
+      await tester.pumpAndSettle();
+      expect(
+        cubit.state.detail.comments
+            .firstWhere((comment) => comment.id == 'other')
+            .reactions,
+        isEmpty,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(otherActions),
+        alignment: .5,
+      );
+      await tester.longPress(otherActions);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ещё'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Животные и природа'));
+      await tester.pumpAndSettle();
+      expect(find.text('Животные и природа'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('task-reaction-search')),
+        'ракета',
+      );
+      await tester.pumpAndSettle();
+      final extraReaction = find.byTooltip('🚀');
+      await tester.ensureVisible(extraReaction);
+      await tester.tap(extraReaction);
+      await tester.pumpAndSettle();
+      expect(
+        cubit.state.detail.comments
+            .firstWhere((comment) => comment.id == 'other')
+            .reactions
+            .single['emoji'],
+        '🚀',
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.iOS}),
+  );
+
+  testWidgets(
+    'checklist item actions assign, set deadline, schedule and delete',
+    (tester) async {
+      final planner = _ChecklistPlanner();
+      sl.registerSingleton<PlannerRepository>(planner);
+      addTearDown(() => sl.unregister<PlannerRepository>());
+      final cubit = TaskDetailsCubit(
+        _DetailsRepository(),
+        _ProfileRepository(),
+      );
+      addTearDown(cubit.close);
+      await cubit.load('task-1');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BlocProvider.value(
+              value: cubit,
+              child: BlocBuilder<TaskDetailsCubit, TaskDetailsState>(
+                builder: (_, state) => SingleChildScrollView(
+                  child: TaskChecklistsEditor(
+                    checklists: state.detail.checklists,
+                    enabled: !state.isSaving,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> selectAction(String label) async {
+        await tester.tap(find.byTooltip('Действия пункта'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(find.byTooltip('Действия чек-листа'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Переименовать'));
+      await tester.pumpAndSettle();
+      final nameField = find.byKey(const Key('checklist-name-input'));
+      final saveName = find.byKey(const Key('checklist-name-save'));
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.enterText(nameField, ' ');
+      await tester.tap(saveName);
+      await tester.pumpAndSettle();
+      expect(find.text('Введите название'), findsOneWidget);
+      await tester.enterText(nameField, 'Проверка релиза');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(cubit.state.detail.checklists.single.name, 'Проверка релиза');
+
+      await selectAction('Участники');
+      expect(find.byKey(const Key('checklist-item-text')), findsNothing);
+      expect(find.text('Срок'), findsNothing);
+      await tester.ensureVisible(find.text('Алина'));
+      await tester.tap(find.text('Алина'));
+      await tester.ensureVisible(find.byKey(const Key('checklist-item-save')));
+      await tester.tap(find.byKey(const Key('checklist-item-save')));
+      await tester.pumpAndSettle();
+      expect(cubit.state.detail.checklists.single.items.single.assigneeIds, [
+        'user-2',
+      ]);
+
+      await selectAction('Срок');
+      expect(find.byKey(const Key('checklist-item-text')), findsNothing);
+      expect(find.text('Алина'), findsNothing);
+      await tester.tap(find.text('Не задан'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('checklist-item-save')));
+      await tester.tap(find.byKey(const Key('checklist-item-save')));
+      await tester.pumpAndSettle();
+      expect(
+        cubit.state.detail.checklists.single.items.single.dueDate,
+        isNotNull,
+      );
+
+      await selectAction('Добавить в ежедневник');
+      expect(find.text('Дата'), findsOneWidget);
+      expect(find.text('Время'), findsOneWidget);
+      await tester.tap(find.text('Добавить'));
+      await tester.pumpAndSettle();
+      expect(planner.source?.checklistId, 'checklist-1');
+      expect(planner.source?.itemId, 'item-1');
+      expect(planner.text, 'Первый пункт');
+
+      await tester.tap(find.byTooltip('Действия пункта'));
+      await tester.pumpAndSettle();
+      expect(find.text('В ежедневнике'), findsOneWidget);
+      await tester.tap(find.text('Удалить'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Отмена'));
+      await tester.pumpAndSettle();
+      expect(cubit.state.detail.checklists.single.items, hasLength(1));
+      await selectAction('Удалить');
+      await tester.tap(find.text('Удалить'));
+      await tester.pumpAndSettle();
+      expect(cubit.state.detail.checklists.single.items, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('add-item-checklist-1')));
+      await tester.pumpAndSettle();
+      final addField = find.byKey(const Key('checklist-add-input'));
+      await tester.tap(find.byKey(const Key('checklist-add-save')));
+      await tester.pumpAndSettle();
+      expect(find.text('Введите текст пункта'), findsOneWidget);
+      await tester.enterText(addField, 'Новый пункт проверки');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(
+        cubit.state.detail.checklists.single.items.single.text,
+        'Новый пункт проверки',
+      );
       expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets('creates a named checklist and adds an editable item', (
-    tester,
-  ) async {
-    final cubit = TaskDetailsCubit(_DetailsRepository(), _ProfileRepository());
-    addTearDown(cubit.close);
-    await cubit.load('task-1');
-    await tester.pumpWidget(
-      MaterialApp(
-        home: BlocProvider.value(
-          value: cubit,
-          child: const TaskDetailsScreen(taskId: 'task-1'),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byTooltip('Добавить чек-лист'),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.byKey(const ValueKey('task-section-Чек-листы')));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<Icon>(
-            find.byKey(const ValueKey('section-disclosure-Чек-листы')),
-          )
-          .icon,
-      LucideIcons.chevronRight,
-    );
-    await tester.tap(find.byTooltip('Добавить чек-лист'));
-    await tester.pumpAndSettle();
-    expect(find.byType(AppDialog), findsNothing);
-    await tester.enterText(
-      find.byKey(const ValueKey('quick-add-Название чек-листа')),
-      'Проверка релиза',
-    );
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    expect(cubit.state.detail.checklists.last.name, 'Проверка релиза');
-    await tester.ensureVisible(find.text('Добавить пункт').last);
-    await tester.tap(find.text('Добавить пункт').last);
-    await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsNothing);
-    await tester.enterText(
-      find.byKey(const ValueKey('quick-add-Текст пункта')),
-      'Проверить сборку',
-    );
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    final list = cubit.state.detail.checklists.last;
-    expect(list.items.single.text, 'Проверить сборку');
-    await cubit.toggleChecklistItem(list.id, list.items.single.id);
-    await tester.pumpAndSettle();
-    expect(cubit.state.detail.checklists.last.progress, 1);
-    await tester.ensureVisible(find.text('Проверить сборку'));
-    await tester.tap(find.text('Проверить сборку'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('checklist-item-text')),
-      'Проверить релиз',
-    );
-    await tester.ensureVisible(find.text('Сохранить'));
-    await tester.tap(find.text('Сохранить'));
-    await tester.pumpAndSettle();
-    expect(
-      cubit.state.detail.checklists.last.items.single.text,
-      'Проверить релиз',
-    );
-    expect(cubit.state.detail.checklists.last.items.single.done, isTrue);
-    await tester.ensureVisible(find.byTooltip('Действия пункта').last);
-    await tester.tap(find.byTooltip('Действия пункта').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Удалить'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Отмена'));
-    await tester.pumpAndSettle();
-    expect(cubit.state.detail.checklists.last.items, hasLength(1));
-    await tester.tap(find.byTooltip('Действия пункта').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Удалить'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Удалить'));
-    await tester.pumpAndSettle();
-    expect(cubit.state.detail.checklists.last.items, isEmpty);
-    expect(cubit.state.detail.checklists.last.progress, 0);
-    await cubit.deleteChecklist(list.id);
-    await tester.pumpAndSettle();
-    expect(
-      cubit.state.detail.checklists.any((value) => value.id == list.id),
-      isFalse,
-    );
-    expect(tester.takeException(), isNull);
-  });
 
   test(
     'checklist changes preserve other detail and roll back failed saves',
@@ -731,18 +1023,26 @@ class _DetailsRepository
 }
 
 class _DiscussionRepository extends _DetailsRepository {
+  _DiscussionRepository({this.commentCount = 3});
+
+  final int commentCount;
+
   @override
   Future<TaskDetailsPayload> getTask(String taskId) async => payload.copyWith(
     detail: payload.detail.copyWith(
-      comments: const [
+      comments: <TaskCommentModel>[
         TaskCommentModel(
           id: 'own',
+          time: DateTime.now().toIso8601String(),
           authorId: 'user-1',
           author: 'Данияр Исаев',
           text: 'Моё сообщение',
         ),
         TaskCommentModel(
           id: 'other',
+          time: DateTime.now()
+              .subtract(const Duration(hours: 2))
+              .toIso8601String(),
           authorId: 'user-2',
           author: 'Алина',
           text:
@@ -750,10 +1050,13 @@ class _DiscussionRepository extends _DetailsRepository {
         ),
         TaskCommentModel(
           id: 'unknown',
+          time: DateTime.now()
+              .subtract(const Duration(hours: 1))
+              .toIso8601String(),
           author: 'Данияр Исаев',
           text: 'Имя совпадает, но ID неизвестен',
         ),
-      ],
+      ].take(commentCount).toList(),
     ),
   );
 }
@@ -818,5 +1121,21 @@ class _TitleRepository extends _DetailsRepository
     calls++;
     if (fail) throw const TaskDetailsException('Ошибка сервера');
     return payload.copyWith(task: payload.task.copyWith(title: title));
+  }
+}
+
+class _ChecklistPlanner extends Fake
+    implements PlannerRepository, PlannerChecklistRepository {
+  PlannerChecklistSource? source;
+  String? text;
+
+  @override
+  Future<void> addChecklistItem({
+    required PlannerChecklistSource source,
+    required String text,
+    required DateTime scheduledAt,
+  }) async {
+    this.source = source;
+    this.text = text;
   }
 }

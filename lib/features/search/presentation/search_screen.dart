@@ -2,16 +2,20 @@ import 'package:jospar/core/localization/app_translations.dart';
 import '../../../core/theme/app_theme.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../profile/presentation/cubit/profile_cubit.dart';
 import '../../profile/presentation/cubit/profile_state.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/widgets/app_back_button.dart';
+import '../../../core/widgets/app_preference_segments.dart';
 import '../../dashboard/presentation/widgets/dashboard_widget_skeleton.dart';
 import '../../inbox/presentation/widgets/inbox_task_menu.dart';
 import 'search_cubit.dart';
@@ -38,7 +42,6 @@ class _SearchScreenState extends State<SearchScreen> {
     'Инбокс',
     'Номер #',
   ];
-  static const _defaultCounts = <int>[18, 12, 5, 7, 4];
 
   final _query = TextEditingController();
   final _focusNode = FocusNode();
@@ -157,7 +160,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _buildSearchBar(context),
-                      _buildFilterChips(state),
+                      _buildFilterSegments(state),
                     ],
                   ),
                 ),
@@ -171,106 +174,130 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildSearchBar(BuildContext context) {
+    final colors = AppColors.of(context);
+    final highContrast = MediaQuery.highContrastOf(context);
+    final useGlass =
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        !highContrast &&
+        MediaQuery.textScalerOf(context).scale(13) <= 16;
+    const radius = BorderRadius.all(Radius.circular(28));
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: BorderSide(color: _border, width: 1),
+      borderRadius: radius,
+      borderSide: BorderSide(color: highContrast ? colors.ink : _border),
     );
     final focusedBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: BorderSide(color: _accent, width: 1.5),
+      borderRadius: radius,
+      borderSide: BorderSide(color: _accent, width: highContrast ? 2 : 1.5),
+    );
+    final field = TextField(
+      key: const Key('global-search-input'),
+      controller: _query,
+      focusNode: _focusNode,
+      autofocus: true,
+      textInputAction: TextInputAction.search,
+      cursorColor: _accent,
+      style: GoogleFonts.inter(
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        color: _ink,
+      ),
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+      decoration: InputDecoration(
+        hintText: tr(context, 'Название задачи, #123 или проект...'),
+        hintStyle: GoogleFonts.inter(
+          fontSize: 14,
+          color: highContrast ? colors.ink : _subtle,
+        ),
+        prefixIcon: Icon(LucideIcons.search, size: 18, color: _muted),
+        suffixIcon: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _query,
+          builder: (context, value, _) => value.text.isEmpty
+              ? const SizedBox.shrink()
+              : IconButton(
+                  key: const Key('global-search-clear'),
+                  tooltip: tr(context, 'Очистить поиск'),
+                  icon: Icon(LucideIcons.x, size: 17, color: _muted),
+                  onPressed: () {
+                    _query.clear();
+                    context.read<SearchCubit>().changeQuery('');
+                  },
+                ),
+        ),
+        filled: !useGlass,
+        fillColor: colors.subtleSurface,
+        isDense: true,
+        constraints: const BoxConstraints(minHeight: 48),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
+        border: border,
+        enabledBorder: useGlass
+            ? border.copyWith(borderSide: BorderSide.none)
+            : border,
+        focusedBorder: focusedBorder,
+      ),
+      onChanged: context.read<SearchCubit>().changeQuery,
+      onSubmitted: (value) {
+        _addRecentSearch(value);
+        context.read<SearchCubit>().changeQuery(value, immediate: true);
+      },
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: TextField(
-        key: const Key('global-search-input'),
-        controller: _query,
-        focusNode: _focusNode,
-        autofocus: true,
-        textInputAction: TextInputAction.search,
-        cursorColor: _accent,
-        style: GoogleFonts.inter(
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-          color: _ink,
-        ),
-        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-        decoration: InputDecoration(
-          hintText: tr(context, 'Название задачи, #123 или проект...'),
-          hintStyle: GoogleFonts.inter(fontSize: 14, color: _subtle),
-          prefixIcon: Icon(LucideIcons.search, size: 19, color: _muted),
-          suffixIcon: ValueListenableBuilder<TextEditingValue>(
-            valueListenable: _query,
-            builder: (context, value, _) => value.text.isEmpty
-                ? const SizedBox.shrink()
-                : IconButton(
-                    key: const Key('global-search-clear'),
-                    tooltip: tr(context, 'Очистить поиск'),
-                    icon: Icon(LucideIcons.x, size: 18, color: _muted),
-                    onPressed: () {
-                      _query.clear();
-                      context.read<SearchCubit>().changeQuery('');
-                    },
-                  ),
-          ),
-          filled: true,
-          fillColor: AppColors.of(context).subtleSurface,
-          isDense: true,
-          constraints: const BoxConstraints(minHeight: 48),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 13,
-          ),
-          border: border,
-          enabledBorder: border,
-          focusedBorder: focusedBorder,
-        ),
-        onChanged: context.read<SearchCubit>().changeQuery,
-        onSubmitted: (value) {
-          _addRecentSearch(value);
-          context.read<SearchCubit>().changeQuery(value, immediate: true);
-        },
-      ),
+      child: useGlass
+          ? LiquidGlassContainer(
+              shape: const LiquidGlassShape.capsule(),
+              child: field,
+            )
+          : field,
     );
   }
 
-  Widget _buildFilterChips(SearchState state) {
+  Widget _buildFilterSegments(SearchState state) {
     final results = state.results;
-    final hasResults = state.status == SearchStatus.success;
-    final counts = hasResults
-        ? <int>[
-            results.tasks.length +
-                results.projects.length +
-                results.inbox.length,
-            results.tasks.length,
-            results.projects.length,
-            results.inbox.length,
-            results.tasks.where((t) => t.displayId.trim().isNotEmpty).length,
-          ]
-        : _defaultCounts;
+    final counts = [
+      results.tasks.length + results.projects.length + results.inbox.length,
+      results.tasks.length,
+      results.projects.length,
+      results.inbox.length,
+      results.tasks.where((task) => task.displayId.trim().isNotEmpty).length,
+    ];
+    final options = {
+      for (final (index, label) in _filterLabels.indexed)
+        index: state.status == SearchStatus.success
+            ? '${tr(context, label)} (${counts[index]})'
+            : tr(context, label),
+    };
+    final textStyle = Theme.of(
+      context,
+    ).textTheme.bodyMedium?.copyWith(fontSize: 13, fontWeight: FontWeight.w600);
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    );
+    var segmentWidth = 0.0;
+    for (final label in options.values) {
+      painter.text = TextSpan(text: label, style: textStyle);
+      painter.layout();
+      if (painter.width > segmentWidth) segmentWidth = painter.width;
+    }
+    painter.dispose();
+    final preferredWidth = (segmentWidth.ceilToDouble() + 24) * options.length;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: AppColors.of(context).subtleSurface,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < _filterLabels.length; i++) ...[
-                if (i > 0) const SizedBox(width: 4),
-                _FilterTab(
-                  label: _filterLabels[i],
-                  count: counts[i],
-                  selected: _selectedFilter == i,
-                  onTap: () => setState(() => _selectedFilter = i),
-                ),
-              ],
-            ],
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: math.max(preferredWidth, constraints.maxWidth),
+            child: AppPreferenceSegments<int>(
+              options: options,
+              value: _selectedFilter,
+              onChanged: (value) => setState(() => _selectedFilter = value),
+            ),
           ),
         ),
       ),
@@ -636,75 +663,6 @@ class _SearchScreenState extends State<SearchScreen> {
           },
         ),
       ],
-    );
-  }
-}
-
-class _FilterTab extends StatelessWidget {
-  const _FilterTab({
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.of(context).badgeSurface : Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
-      shadowColor: const Color(0x140F172A),
-      elevation: selected ? 1 : 0,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                tr(context, label),
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected
-                      ? AppColors.of(context).ink
-                      : AppColors.of(context).muted,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                width: 20,
-                height: 20,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: selected
-                      ? AppColors.of(context).accent
-                      : AppColors.of(context).border,
-                  shape: BoxShape.circle,
-                ),
-                child: Text(
-                  '$count',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: selected
-                        ? AppColors.of(context).onAccent
-                        : AppColors.of(context).muted,
-                    fontFeatures: [const FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

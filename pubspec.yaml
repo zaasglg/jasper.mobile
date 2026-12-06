@@ -117,7 +117,10 @@ flutter:
 
   assets:
     - assets/l10n/
+    - assets/project-covers/
     - assets/emoji/reactions/
+    - assets/emoji/reaction_catalog.json
+    - assets/emoji/UNICODE-LICENSE.txt
     - assets/audio/incoming_call.wav
     - assets/images/JBee.svg
     - assets/images/logo.svg

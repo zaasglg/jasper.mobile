@@ -10,6 +10,7 @@ class ProjectDto extends Equatable {
     required this.start,
     required this.end,
     this.description,
+    this.coverUrl,
     this.progress = 0,
     this.parentId,
     this.isPinned = false,
@@ -22,6 +23,7 @@ class ProjectDto extends Equatable {
       code: json['code']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       description: _optionalString(json['description']),
+      coverUrl: _optionalString(json['coverUrl']),
       workspaceId:
           json['workspaceId']?.toString() ??
           json['workspace_id']?.toString() ??
@@ -39,6 +41,7 @@ class ProjectDto extends Equatable {
   final String code;
   final String name;
   final String? description;
+  final String? coverUrl;
   final String workspaceId;
   final DateTime? start;
   final DateTime? end;
@@ -83,6 +86,7 @@ class ProjectDto extends Equatable {
     'code': code,
     'name': name,
     if (description != null) 'description': description,
+    if (coverUrl != null) 'coverUrl': coverUrl,
     'workspaceId': workspaceId,
     if (start != null) 'start': start!.toUtc().toIso8601String(),
     if (end != null) 'end': end!.toUtc().toIso8601String(),
@@ -97,6 +101,7 @@ class ProjectDto extends Equatable {
     String? code,
     String? name,
     String? description,
+    String? coverUrl,
     String? workspaceId,
     DateTime? start,
     DateTime? end,
@@ -110,6 +115,7 @@ class ProjectDto extends Equatable {
       code: code ?? this.code,
       name: name ?? this.name,
       description: description ?? this.description,
+      coverUrl: coverUrl ?? this.coverUrl,
       workspaceId: workspaceId ?? this.workspaceId,
       start: start ?? this.start,
       end: end ?? this.end,
@@ -126,6 +132,7 @@ class ProjectDto extends Equatable {
     code,
     name,
     description,
+    coverUrl,
     workspaceId,
     start,
     end,
@@ -140,6 +147,7 @@ class ProjectDto extends Equatable {
     code: entity.code,
     name: entity.name,
     description: entity.description,
+    coverUrl: entity.coverUrl,
     workspaceId: entity.workspaceId,
     start: entity.start,
     end: entity.end,
@@ -155,6 +163,7 @@ class ProjectDto extends Equatable {
     code: code,
     name: name,
     description: description,
+    coverUrl: coverUrl,
     workspaceId: workspaceId,
     start: start,
     end: end,

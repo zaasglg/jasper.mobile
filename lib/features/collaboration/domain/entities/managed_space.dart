@@ -10,6 +10,7 @@ class ManagedSpace extends Equatable {
     this.description,
     this.color,
     this.logoUrl,
+    this.coverUrl,
     this.isPinned = false,
   });
   final String id;
@@ -20,6 +21,7 @@ class ManagedSpace extends Equatable {
   final String? description;
   final String? color;
   final String? logoUrl;
+  final String? coverUrl;
   final bool isPinned;
   ManagedSpace copyWith({
     String? id,
@@ -30,6 +32,7 @@ class ManagedSpace extends Equatable {
     String? description,
     String? color,
     String? logoUrl,
+    String? coverUrl,
     bool? isPinned,
   }) => ManagedSpace(
     id: id ?? this.id,
@@ -40,6 +43,7 @@ class ManagedSpace extends Equatable {
     description: description ?? this.description,
     color: color ?? this.color,
     logoUrl: logoUrl ?? this.logoUrl,
+    coverUrl: coverUrl ?? this.coverUrl,
     isPinned: isPinned ?? this.isPinned,
   );
   @override
@@ -52,6 +56,7 @@ class ManagedSpace extends Equatable {
     description,
     color,
     logoUrl,
+    coverUrl,
     isPinned,
   ];
 }

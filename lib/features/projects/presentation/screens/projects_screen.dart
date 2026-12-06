@@ -1,5 +1,6 @@
 import 'package:jospar/core/localization/app_translations.dart';
 import '../widgets/project_drag.dart';
+import '../widgets/project_cover_image.dart';
 import '../utils/project_tree.dart';
 import '../../domain/entities/project_model.dart';
 import '../../../dashboard/presentation/widgets/dashboard_app_bar.dart';
@@ -630,61 +631,64 @@ class _ProjectGroupState extends State<_ProjectGroup> {
             InkWell(
               key: Key('subproject-${sub.id}'),
               onTap: () => widget.onOpen(sub),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  12 + depth.clamp(0, 2) * 8.0,
-                  6,
-                  12,
-                  6,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Icon(
-                            LucideIcons.cornerDownRight,
-                            size: 14,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            sub.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              height: 1.35,
-                              fontWeight: FontWeight.w600,
-                              color: colors.onSurface,
+              child: _ProjectHeader(
+                url: sub.coverUrl,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    12 + depth.clamp(0, 2) * 8.0,
+                    6,
+                    12,
+                    6,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Icon(
+                              LucideIcons.cornerDownRight,
+                              size: 14,
+                              color: colors.onSurfaceVariant,
                             ),
                           ),
-                        ),
-                        if (progress == 0) ...[
-                          const SizedBox(width: 8),
-                          const SizedBox(
-                            width: 24,
-                            child: _ProjectProgress(progress: 0, small: true),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              sub.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                height: 1.35,
+                                fontWeight: FontWeight.w600,
+                                color: colors.onSurface,
+                              ),
+                            ),
                           ),
+                          if (progress == 0) ...[
+                            const SizedBox(width: 8),
+                            const SizedBox(
+                              width: 24,
+                              child: _ProjectProgress(progress: 0, small: true),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                    if (progress > 0) ...[
-                      const SizedBox(height: 6),
-                      Padding(
-                        padding: const EdgeInsets.only(left: 20),
-                        child: _ProjectProgress(
-                          progress: progress.toDouble(),
-                          small: true,
-                        ),
                       ),
+                      if (progress > 0) ...[
+                        const SizedBox(height: 6),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 20),
+                          child: _ProjectProgress(
+                            progress: progress.toDouble(),
+                            small: true,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -702,44 +706,47 @@ class _ProjectGroupState extends State<_ProjectGroup> {
           InkWell(
             key: Key('subproject-${sub.id}'),
             onTap: () => widget.onOpen(sub),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 36),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  38 + depth.clamp(0, 3) * 12.0,
-                  4,
-                  16,
-                  4,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      LucideIcons.cornerDownRight,
-                      size: 14,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        sub.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: colors.onSurface,
+            child: _ProjectHeader(
+              url: sub.coverUrl,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 36),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    38 + depth.clamp(0, 3) * 12.0,
+                    4,
+                    16,
+                    4,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        LucideIcons.cornerDownRight,
+                        size: 14,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          sub.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colors.onSurface,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: progress > 0 ? 68 : 30,
-                      child: _ProjectProgress(
-                        progress: progress.toDouble(),
-                        small: true,
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: progress > 0 ? 68 : 30,
+                        child: _ProjectProgress(
+                          progress: progress.toDouble(),
+                          small: true,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -844,11 +851,12 @@ class _ProjectGroupState extends State<_ProjectGroup> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: 10,
-            width: double.infinity,
-            child: ColoredBox(color: tabColor),
-          ),
+          if (widget.project.coverUrl == null)
+            SizedBox(
+              height: 10,
+              width: double.infinity,
+              child: ColoredBox(color: tabColor),
+            ),
           widget.child,
           section,
         ],
@@ -912,34 +920,39 @@ class _ProjectRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                height: 58,
-                color: headerBg,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: iconBg,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: Colors.white.withValues(
-                            alpha: isDark ? .08 : .7,
+              _ProjectHeader(
+                url: project.coverUrl,
+                folderTab: true,
+                tintStrength: .25,
+                background: headerBg,
+                child: Container(
+                  height: 58,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: iconBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(
+                              alpha: isDark ? .08 : .7,
+                            ),
                           ),
                         ),
+                        child: Icon(
+                          LucideIcons.folder,
+                          color: iconColor,
+                          size: 18,
+                        ),
                       ),
-                      child: Icon(
-                        LucideIcons.folder,
-                        color: iconColor,
-                        size: 18,
-                      ),
-                    ),
-                    const Spacer(),
-                    _ProjectQuickActions(project: project),
-                  ],
+                      const Spacer(),
+                      _ProjectQuickActions(project: project),
+                    ],
+                  ),
                 ),
               ),
               Padding(
@@ -1244,6 +1257,51 @@ class _ProjectFolderBorder extends OutlinedBorder {
       _ProjectFolderBorder(side: side.scale(t));
 }
 
+class _ProjectHeader extends StatelessWidget {
+  const _ProjectHeader({
+    required this.url,
+    required this.child,
+    this.background,
+    this.folderTab = false,
+    this.tintStrength = .74,
+  });
+
+  final String? url;
+  final Widget child;
+  final Color? background;
+  final bool folderTab;
+  final double tintStrength;
+
+  @override
+  Widget build(BuildContext context) {
+    final coverUrl = url;
+    final color = background;
+    if (coverUrl == null) {
+      return color == null ? child : ColoredBox(color: color, child: child);
+    }
+
+    final colors = Theme.of(context).colorScheme;
+    return Stack(
+      alignment: AlignmentDirectional.topStart,
+      children: [
+        Positioned.fill(
+          child: ColoredBox(
+            color: color ?? colors.surfaceContainerLow,
+            child: ProjectCoverImage(
+              url: coverUrl,
+              tint: colors.surface.withValues(alpha: tintStrength),
+            ),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.only(top: folderTab ? 10 : 0),
+          child: child,
+        ),
+      ],
+    );
+  }
+}
+
 class _CompactProjectRow extends StatelessWidget {
   const _CompactProjectRow({
     required this.project,
@@ -1280,8 +1338,10 @@ class _CompactProjectRow extends StatelessWidget {
             highlightColor: _accent.withValues(alpha: 0.06),
             hoverColor: _accent.withValues(alpha: 0.04),
             onTap: onTap,
-            child: ColoredBox(
-              color: background,
+            child: _ProjectHeader(
+              url: project.coverUrl,
+              folderTab: true,
+              background: background,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,

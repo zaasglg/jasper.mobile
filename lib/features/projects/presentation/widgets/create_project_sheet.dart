@@ -1,3 +1,5 @@
+import 'project_cover_picker.dart';
+
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/project_model.dart';
@@ -97,6 +99,8 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
   final _nameController = TextEditingController();
   final _descriptionController = TextEditingController();
   late WorkspaceModel _workspace;
+  String? _cover;
+  bool _pickingCover = false;
 
   @override
   void initState() {
@@ -114,13 +118,14 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
   Future<void> _submit() async {
     FocusManager.instance.primaryFocus?.unfocus();
     final validFields = _formKey.currentState?.validate() ?? false;
-    if (!validFields) return;
+    if (!validFields || _pickingCover) return;
 
     final success = await context.read<ProjectsCubit>().createProject(
       CreateProjectRequest(
         code: _generateProjectCode(),
         name: _nameController.text,
         description: _descriptionController.text,
+        cover: _cover,
         workspaceId: widget.parent?.workspaceId ?? _workspace.id,
         parentId: widget.parent?.id,
         progress: 0,
@@ -211,6 +216,15 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
                               maxLines: 4,
                               textInputAction: TextInputAction.newline,
                             ),
+                            const SizedBox(height: 16),
+                            ProjectCoverPicker(
+                              url: projectCoverPreview(_cover),
+                              onChanged: (value) =>
+                                  setState(() => _cover = value),
+                              onPicking: (value) =>
+                                  setState(() => _pickingCover = value),
+                              enabled: !disabled,
+                            ),
                             if (state.creationError
                                 case final error?) ...<Widget>[
                               const SizedBox(height: 16),
@@ -220,7 +234,7 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
                             _FooterActions(
                               isCreating: disabled,
                               onCancel: _close,
-                              onSubmit: _submit,
+                              onSubmit: _pickingCover ? null : _submit,
                             ),
                           ],
                         ),
@@ -540,7 +554,7 @@ class _FooterActions extends StatelessWidget {
 
   final bool isCreating;
   final VoidCallback onCancel;
-  final VoidCallback onSubmit;
+  final VoidCallback? onSubmit;
 
   @override
   Widget build(BuildContext context) {

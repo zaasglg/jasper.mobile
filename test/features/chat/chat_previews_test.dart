@@ -88,6 +88,7 @@ void main() {
         },
         {
           'threadId': 'dm:me:peer',
+          'peer': {'id': 'peer', 'name': 'Анна'},
           'text': 'Личное сообщение',
           'user': {'id': 'me', 'name': 'Автор'},
         },
@@ -102,10 +103,15 @@ void main() {
                 {'id': 'child', 'parentId': 'parent', 'name': 'Подканал'},
               ],
               'users/me': {'id': 'me'},
-              'users/messenger-candidates': [
+              'users/direct-message-candidates': [
                 {'id': 'peer', 'name': 'Анна'},
               ],
-              'messages/threads': heads,
+              'messages/threads': heads
+                  .where((item) => item['peer'] == null)
+                  .toList(),
+              'messages/direct': heads
+                  .where((item) => item['peer'] != null)
+                  .toList(),
               'messages/unread-per-thread': {'counts': {}},
             };
             h.resolve(Response(requestOptions: r, data: data[r.path]));
@@ -131,7 +137,7 @@ void main() {
       );
       expect(dm.copyWith(lastMessage: null).lastMessage, isNull);
       expect(requests.where((r) => r.path == 'messages'), isEmpty);
-      expect(requests.length, 5);
+      expect(requests.length, 6);
       heads = [heads.first];
       conversations = await repo.getConversations();
       final noDm = conversations.firstWhere((c) => c.id == 'peer');

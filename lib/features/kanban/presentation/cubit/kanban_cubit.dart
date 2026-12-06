@@ -16,6 +16,7 @@ import '../../domain/entities/kanban_board_data.dart';
 import '../../domain/entities/kanban_board_cache.dart';
 import '../../domain/repositories/kanban_repository.dart';
 import '../../domain/utils/kanban_utils.dart';
+import '../../domain/entities/project_task_filters.dart';
 import 'kanban_state.dart';
 
 class KanbanCubit extends Cubit<KanbanState> {
@@ -128,9 +129,9 @@ class KanbanCubit extends Cubit<KanbanState> {
           projectId: projectId,
           columns: sortKanbanColumns(cached.columns),
           tasks: cached.tasks,
-          epicFilterIds: previous.projectId == projectId
-              ? previous.epicFilterIds
-              : const <String>{},
+          filters: previous.projectId == projectId
+              ? previous.filters
+              : const ProjectTaskFilters(),
         ),
       );
     } else {
@@ -140,9 +141,9 @@ class KanbanCubit extends Cubit<KanbanState> {
           projectId: projectId,
           columns: cached?.columns ?? const [],
           tasks: cached?.tasks ?? const [],
-          epicFilterIds: previous.projectId == projectId
-              ? previous.epicFilterIds
-              : const <String>{},
+          filters: previous.projectId == projectId
+              ? previous.filters
+              : const ProjectTaskFilters(),
         ),
       );
     }
@@ -190,7 +191,10 @@ class KanbanCubit extends Cubit<KanbanState> {
   void setSearch(String value) => emit(state.copyWith(search: value));
 
   void setEpicFilter(Set<String> ids) =>
-      emit(state.copyWith(epicFilterIds: Set<String>.unmodifiable(ids)));
+      setFilters(state.filters.copyWith(epicIds: ids));
+
+  void setFilters(ProjectTaskFilters filters) =>
+      emit(state.copyWith(filters: filters));
 
   void setPriorityFilter(String? value) => emit(
     state.copyWith(priorityFilter: value, clearPriorityFilter: value == null),

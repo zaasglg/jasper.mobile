@@ -2,6 +2,7 @@ import '../../../projects/domain/entities/project_task_model.dart';
 import 'package:equatable/equatable.dart';
 
 import '../../../tasks/domain/entities/kanban_column_model.dart';
+import '../../domain/entities/project_task_filters.dart';
 import '../../domain/utils/kanban_utils.dart';
 
 enum KanbanStatus { initial, loading, success, failure }
@@ -15,7 +16,7 @@ class KanbanState extends Equatable {
     this.translatedTitles = const {},
     this.search = '',
     this.priorityFilter,
-    this.epicFilterIds = const <String>{},
+    this.filters = const ProjectTaskFilters(),
     this.movingTaskIds = const <String>{},
     this.errorMessage,
     this.actionErrorMessage,
@@ -30,14 +31,16 @@ class KanbanState extends Equatable {
   final Map<String, String> translatedTitles;
   final String search;
   final String? priorityFilter;
-  final Set<String> epicFilterIds;
+  final ProjectTaskFilters filters;
+  Set<String> get epicFilterIds => filters.epicIds;
   final Set<String> movingTaskIds;
   final String? errorMessage;
   final String? actionErrorMessage;
   final int actionRevision;
   final bool columnCopyDenied;
 
-  List<ProjectTaskModel> tasksFor(KanbanColumnModel column) {
+  List<ProjectTaskModel> tasksFor(KanbanColumnModel column, {String? userId}) {
+    final now = DateTime.now();
     final query = search.trim().toLowerCase();
     final grouped = groupKanbanTasks(columns, tasks);
     final values =
@@ -50,8 +53,7 @@ class KanbanState extends Equatable {
                   task.displayId.toLowerCase().contains(query)) &&
               (priorityFilter == null ||
                   task.priority.toUpperCase() == priorityFilter) &&
-              (epicFilterIds.isEmpty ||
-                  task.epics.any((epic) => epicFilterIds.contains(epic.id))),
+              filters.matches(task, now, userId),
         )
         .toList(growable: false);
   }
@@ -68,7 +70,7 @@ class KanbanState extends Equatable {
     List<ProjectTaskModel>? tasks,
     Map<String, String>? translatedTitles,
     String? search,
-    Set<String>? epicFilterIds,
+    ProjectTaskFilters? filters,
     String? priorityFilter,
     bool clearPriorityFilter = false,
     Set<String>? movingTaskIds,
@@ -87,7 +89,7 @@ class KanbanState extends Equatable {
       tasks: tasks ?? this.tasks,
       translatedTitles: translatedTitles ?? this.translatedTitles,
       search: search ?? this.search,
-      epicFilterIds: epicFilterIds ?? this.epicFilterIds,
+      filters: filters ?? this.filters,
       priorityFilter: clearPriorityFilter
           ? null
           : priorityFilter ?? this.priorityFilter,
@@ -109,7 +111,7 @@ class KanbanState extends Equatable {
     translatedTitles,
     search,
     priorityFilter,
-    epicFilterIds,
+    filters,
     movingTaskIds,
     errorMessage,
     actionErrorMessage,

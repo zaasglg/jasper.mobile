@@ -1,3 +1,6 @@
+import 'package:jospar/core/widgets/user_avatar.dart';
+import 'package:jospar/features/projects/domain/entities/task_assignee_model.dart';
+import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'move_test_app.dart';
 import 'package:jospar/features/tasks/data/models/task_detail_model.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
@@ -18,6 +21,7 @@ import 'package:jospar/features/tasks/domain/entities/task_label_model.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:jospar/features/kanban/domain/entities/project_task_filters.dart';
 import 'package:jospar/features/kanban/presentation/cubit/kanban_cubit.dart';
 import 'package:jospar/features/kanban/presentation/cubit/kanban_state.dart';
 import 'package:jospar/features/kanban/presentation/widgets/kanban_board.dart';
@@ -83,6 +87,7 @@ class _BoardCubit extends Cubit<KanbanState> implements KanbanCubit {
   _BoardCubit()
     : super(
         const KanbanState(
+          status: KanbanStatus.success,
           projectId: 'p',
           columns: [
             KanbanColumnModel(
@@ -142,6 +147,10 @@ class _BoardCubit extends Cubit<KanbanState> implements KanbanCubit {
           ],
         ),
       );
+  @override
+  void setFilters(ProjectTaskFilters filters) =>
+      emit(state.copyWith(filters: filters));
+
   @override
   void setSearch(String value) => emit(state.copyWith(search: value));
 
@@ -238,6 +247,107 @@ Future<TestGesture> _holdTask(WidgetTester tester, String title) async {
 }
 
 void main() {
+  testWidgets('add column is after the last column on a phone', (tester) async {
+    final cubit = _BoardCubit();
+    await _showDragBoard(tester, cubit, size: const Size(360, 780));
+
+    final add = find.byKey(const Key('board-add-column'));
+    expect(add.hitTestable(), findsNothing);
+    final pager = tester.widget<PageView>(find.byType(PageView));
+    pager.controller!.jumpToPage(cubit.state.columns.length);
+    await tester.pumpAndSettle();
+    expect(add.hitTestable(), findsOneWidget);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('project filters update the board and can be reset', (
+    tester,
+  ) async {
+    final cubit = _BoardCubit();
+    await _showDragBoard(tester, cubit, size: const Size(360, 780));
+
+    final filterButton = find.byKey(const Key('project-task-filters'));
+    cubit.replaceBoard(
+      tasks: [
+        cubit.state.tasks.first.copyWith(
+          assignees: const [TaskAssigneeModel(userId: 'member', name: 'Алия')],
+          creator: const TaskAssigneeModel(userId: 'author', name: 'Марат'),
+        ),
+        ...cubit.state.tasks.skip(1),
+      ],
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(filterButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Фильтры'), findsOneWidget);
+    final doneButton = find.byKey(const Key('project-filters-done'));
+    final donePosition = tester.getCenter(doneButton);
+
+    for (final (section, id, name) in [
+      ('Участники', 'member', 'Алия'),
+      ('Создатель', 'author', 'Марат'),
+    ]) {
+      await tester.tap(find.text(section));
+      await tester.pumpAndSettle();
+      final avatar = find.widgetWithText(ListTile, name);
+      final icon = tester.widget<UserAvatar>(
+        find.descendant(of: avatar, matching: find.byType(UserAvatar)),
+      );
+      expect(icon.userId, id);
+      expect(icon.name, name);
+      await tester.tap(find.text(name).hitTestable().last);
+      await tester.pumpAndSettle();
+      expect(
+        section == 'Участники'
+            ? cubit.state.filters.assigneeIds
+            : cubit.state.filters.creatorIds,
+        {id},
+      );
+      expect(tester.widget<ListTile>(avatar.last).selected, isTrue);
+      await tester.tap(find.text(name).hitTestable().last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(section));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CupertinoSlidingSegmentedControl<TaskCompletionFilter>),
+        matching: find.text('Готово'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(cubit.state.filters.completion, TaskCompletionFilter.done);
+    expect(tester.getCenter(doneButton), donePosition);
+    await tester.tap(find.text('Все').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(cubit.state.filters.completion, TaskCompletionFilter.all);
+    await tester.tap(find.text('Эпик'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Архитектура').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(cubit.state.epicFilterIds, {'epic'});
+    await tester.tap(find.text('Эпик'));
+    await tester.pumpAndSettle();
+    expect(find.text('Архитектура').hitTestable(), findsOneWidget);
+    await tester.tap(find.byKey(const Key('project-filters-done')));
+    await tester.pumpAndSettle();
+    expect(find.text('Первая задача'), findsOneWidget);
+    expect(find.text('Вторая задача'), findsNothing);
+
+    await tester.tap(filterButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Сбросить всё'));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(doneButton), donePosition);
+    await tester.tap(find.byKey(const Key('project-filters-done')));
+    await tester.pumpAndSettle();
+    expect(find.text('Вторая задача'), findsOneWidget);
+    expect(cubit.state.filters.isActive, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   setUpAll(() async {
     if (!_capture) return;
     final text = await rootBundle.load(

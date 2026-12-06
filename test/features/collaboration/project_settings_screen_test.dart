@@ -12,12 +12,19 @@ import 'package:jospar/features/collaboration/domain/collaboration_repository.da
 import 'package:jospar/features/collaboration/presentation/space_management_screen.dart';
 
 class _Repository implements CollaborationRepository {
-  _Repository({this.parentId});
+  _Repository({this.parentId, this.coverUrl});
+  final String? coverUrl;
   final String? parentId;
   Map<String, dynamic>? saved;
   @override
   Future<ManagedSpace> getSpace(SpaceKind kind, String id) async =>
-      ManagedSpace(id: 'p', name: 'Мой проект', code: 'PR', parentId: parentId);
+      ManagedSpace(
+        id: 'p',
+        name: 'Мой проект',
+        code: 'PR',
+        parentId: parentId,
+        coverUrl: coverUrl,
+      );
   @override
   Future<List<SpaceMember>> members(SpaceKind kind, String id) async => [];
   @override
@@ -82,7 +89,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final repository = _Repository();
+      final repository = _Repository(coverUrl: '/project-covers/orbit.webp');
       sl.registerSingleton<CollaborationRepository>(repository);
       addTearDown(() => sl.unregister<CollaborationRepository>());
       await tester.pumpWidget(
@@ -99,11 +106,17 @@ void main() {
         find.byKey(const Key('project_settings_name')),
         'Новый проект',
       );
+      final remove = find.text('Убрать обложку');
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
       final save = find.byKey(const Key('project_settings_save'));
       await tester.ensureVisible(save);
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(repository.saved?['name'], 'Новый проект');
+      expect(repository.saved?.containsKey('cover'), true);
+      expect(repository.saved?['cover'], isNull);
       expect(repository.saved?.containsKey('start'), false);
       expect(repository.saved?.containsKey('end'), false);
       expect(tester.takeException(), isNull);

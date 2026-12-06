@@ -1,3 +1,5 @@
+import '../../projects/presentation/widgets/project_cover_picker.dart';
+
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../core/widgets/app_snack_bar.dart';
 import '../../../core/theme/app_ui_tokens.dart';
@@ -496,6 +498,9 @@ class _SpaceFieldsState extends State<_SpaceFields> {
   late final _logo = TextEditingController(text: widget.space.logoUrl ?? '');
   late bool _pinned = widget.space.isPinned;
   bool _pickingLogo = false;
+  bool _pickingCover = false;
+  bool _coverChanged = false;
+  String? _cover;
   int _logoRequest = 0;
   String? _error;
   @override
@@ -655,6 +660,20 @@ class _SpaceFieldsState extends State<_SpaceFields> {
           ],
         ),
       ],
+      if (widget.kind == SpaceKind.project) ...[
+        const SizedBox(height: 16),
+        ProjectCoverPicker(
+          url: _coverChanged
+              ? projectCoverPreview(_cover)
+              : widget.space.coverUrl,
+          onChanged: (value) => setState(() {
+            _coverChanged = true;
+            _cover = value;
+          }),
+          onPicking: (value) => setState(() => _pickingCover = value),
+          enabled: !widget.saving,
+        ),
+      ],
       if (_error != null)
         Text(
           tr(context, _error!),
@@ -663,7 +682,7 @@ class _SpaceFieldsState extends State<_SpaceFields> {
       const SizedBox(height: 20),
       AppFormButton(
         key: const Key('project_settings_save'),
-        onPressed: widget.saving || _pickingLogo
+        onPressed: widget.saving || _pickingLogo || _pickingCover
             ? null
             : () async {
                 if (_name.text.trim().isEmpty) {
@@ -684,6 +703,7 @@ class _SpaceFieldsState extends State<_SpaceFields> {
                     'code': _code.text.trim(),
                     'description': _description.text.trim(),
                     'isPinned': _pinned,
+                    if (_coverChanged) 'cover': _cover,
                   },
                   if (widget.kind == SpaceKind.workspace) ...{
                     'color': _color.text.trim(),

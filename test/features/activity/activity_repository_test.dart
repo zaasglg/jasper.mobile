@@ -117,6 +117,10 @@ void main() {
       );
 
       final initial = await repository.load(ActivityKind.notifications);
+      final blocked = initial.singleWhere((entry) => entry.id == 'block-note');
+      expect(blocked.text, 'Автор заблокировал(а) вас в мессенджере');
+      expect(blocked.workspaceId, 'w');
+      expect(blocked.isRead, isFalse);
       final mentions = initial
           .where((item) => item.id == 'mention:t:m')
           .toList();
@@ -195,6 +199,18 @@ class _ActivityAdapter implements HttpClientAdapter {
         {'id': 'w2', 'name': 'Second'},
       ],
       'users/me' => {'id': userId, 'name': 'User'},
+      'activity-log' => [
+        if (options.queryParameters['workspaceId'] == 'w')
+          {
+            'id': 'block-note',
+            'description': 'Автор заблокировал(а) вас в мессенджере',
+            'metadata': {'notificationKind': 'messenger.contactBlocked'},
+          },
+        {
+          'id': 'other-note',
+          'metadata': {'notificationKind': 'task.updated'},
+        },
+      ],
       'dashboard/mentions' => [
         {
           'id': 't:m',

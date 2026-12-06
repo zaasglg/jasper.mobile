@@ -5,7 +5,9 @@ import '../../../../core/widgets/app_action_menu.dart';
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -272,22 +274,25 @@ class _VoiceComposerState extends State<VoiceComposer>
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final voice = _recording || _draft != null;
+    final canSend = voice || widget.hasText;
+    final showAttachments =
+        !voice &&
+        (widget.onGallery != null ||
+            widget.onFiles != null ||
+            widget.onVideo != null);
     final blocked = _busy || widget.isSending;
     final time =
         '${(_seconds ~/ 60).toString().padLeft(2, '0')}:${(_seconds % 60).toString().padLeft(2, '0')}';
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (!voice &&
-            (widget.onGallery != null ||
-                widget.onFiles != null ||
-                widget.onVideo != null))
+        if (showAttachments)
           AppActionMenuButton<String>(
             key: const Key('chat-attachments'),
             title: tr(context, 'Прикрепить'),
             tooltip: tr(context, 'Прикрепить'),
-            icon: LucideIcons.paperclip,
             enabled: !blocked,
             onSelected: (value) {
               switch (value) {
@@ -324,52 +329,76 @@ class _VoiceComposerState extends State<VoiceComposer>
                   ),
               ],
             ],
+            child: _ComposerSurface(
+              circular: true,
+              child: SizedBox.square(
+                dimension: 48,
+                child: Icon(
+                  LucideIcons.paperclip,
+                  color: blocked ? colors.muted : colors.ink,
+                  size: 20,
+                ),
+              ),
+            ),
           ),
+        if (showAttachments) const SizedBox(width: 8),
         Expanded(
-          child: voice
-              ? Row(
-                  children: [
-                    IconButton(
-                      key: const Key('voice-cancel'),
-                      tooltip: tr(context, 'Удалить запись'),
-                      onPressed: blocked ? null : _cancel,
-                      icon: const Icon(
-                        LucideIcons.trash2,
-                        color: Colors.redAccent,
-                        size: AppIconSizes.standard,
-                      ),
-                    ),
-                    Icon(
-                      _recording ? LucideIcons.mic : LucideIcons.audioLines,
-                      size: AppIconSizes.standard,
-                      color: _recording ? Colors.redAccent : AppColors.accent,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      time,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        _held
-                            ? tr(context, '← Отмена · ↑ Закрепить')
-                            : _recording
-                            ? tr(context, 'Идёт запись…')
-                            : tr(context, 'Запись готова'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.of(context).muted,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : widget.textField,
+          child: _ComposerSurface(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                heightFactor: 1,
+                child: voice
+                    ? Row(
+                        children: [
+                          IconButton(
+                            key: const Key('voice-cancel'),
+                            tooltip: tr(context, 'Удалить запись'),
+                            onPressed: blocked ? null : _cancel,
+                            icon: Icon(
+                              LucideIcons.trash2,
+                              color: colors.error,
+                              size: AppIconSizes.standard,
+                            ),
+                          ),
+                          Icon(
+                            _recording
+                                ? LucideIcons.mic
+                                : LucideIcons.audioLines,
+                            size: AppIconSizes.standard,
+                            color: _recording ? colors.error : colors.accent,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            time,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _held
+                                  ? tr(context, '← Отмена · ↑ Закрепить')
+                                  : _recording
+                                  ? tr(context, 'Идёт запись…')
+                                  : tr(context, 'Запись готова'),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.muted,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                        ],
+                      )
+                    : widget.textField,
+              ),
+            ),
+          ),
         ),
-        const SizedBox(width: 7),
+        const SizedBox(width: 8),
         GestureDetector(
           onLongPressStart: (_) {
             if (!voice && !widget.hasText && !blocked) {
@@ -397,45 +426,85 @@ class _VoiceComposerState extends State<VoiceComposer>
                 : widget.hasText
                 ? tr(context, 'Отправить сообщение')
                 : tr(context, 'Записать голосовое сообщение'),
-            child: IconButton.filled(
-              key: Key(
-                voice
-                    ? 'voice-send'
+            child: _ComposerSurface(
+              circular: true,
+              accent: canSend && !blocked,
+              child: IconButton(
+                key: Key(
+                  voice
+                      ? 'voice-send'
+                      : widget.hasText
+                      ? 'conversation-send'
+                      : 'voice-record',
+                ),
+                onPressed: blocked
+                    ? null
+                    : voice
+                    ? _finish
                     : widget.hasText
-                    ? 'conversation-send'
-                    : 'voice-record',
-              ),
-              onPressed: blocked
-                  ? null
-                  : voice
-                  ? _finish
-                  : widget.hasText
-                  ? widget.onTextSend
-                  : _start,
-              style: IconButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                disabledBackgroundColor: AppColors.of(context).skeleton,
-              ),
-              icon: blocked
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
+                    ? widget.onTextSend
+                    : _start,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(48),
+                  foregroundColor: canSend ? colors.onAccent : colors.ink,
+                  disabledForegroundColor: colors.muted,
+                ),
+                icon: blocked
+                    ? SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: colors.accent,
+                        ),
+                      )
+                    : Icon(
+                        canSend ? LucideIcons.arrowUp : LucideIcons.mic,
+                        size: 20,
                       ),
-                    )
-                  : Icon(
-                      voice || widget.hasText
-                          ? LucideIcons.sendHorizontal
-                          : LucideIcons.mic,
-                      color: Colors.white,
-                      size: AppIconSizes.standard,
-                    ),
+              ),
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ComposerSurface extends StatelessWidget {
+  const _ComposerSurface({
+    required this.child,
+    this.circular = false,
+    this.accent = false,
+  });
+
+  final Widget child;
+  final bool circular;
+  final bool accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final highContrast = MediaQuery.highContrastOf(context);
+    final shape = circular
+        ? const LiquidGlassShape.circle()
+        : const LiquidGlassShape.rect(cornerRadius: 24);
+
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        !highContrast &&
+        !accent) {
+      return LiquidGlassContainer(shape: shape, child: child);
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent ? colors.accent : colors.subtleSurface,
+        shape: circular ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: circular ? null : BorderRadius.circular(24),
+        border: accent
+            ? null
+            : Border.all(color: highContrast ? colors.ink : colors.border),
+      ),
+      child: child,
     );
   }
 }

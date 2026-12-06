@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_dialog.dart';
 import '../../data/services/chat_gallery_picker.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/widgets/app_action_menu.dart';
@@ -200,6 +201,31 @@ class _ConversationScreenState extends State<ConversationScreen>
         : sl<WorkspaceSelectionStorage>().read();
   }
 
+  Future<void> _toggleContactBlock() async {
+    final status = _refreshCubit.state.contactBlock;
+    if (status == null) return;
+    if (!status.blockedByMe &&
+        !await showAppConfirmation(
+          context,
+          tr(context, 'Заблокировать контакт?'),
+          tr(
+            context,
+            'Личные сообщения и звонки станут недоступны для вас обоих. В общих каналах вы сможете общаться как раньше.',
+          ),
+          confirmLabel: 'Заблокировать контакт',
+          destructive: true,
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    final updated = await _refreshCubit.setContactBlock(!status.blockedByMe);
+    if (!updated && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr(context, 'Не удалось обновить блокировку'))),
+      );
+    }
+  }
+
   Future<void> _startCall(bool video) async {
     if (!_refreshCubit.canWrite) return;
     final calls = sl<CallCubit>();
@@ -355,6 +381,8 @@ class _ConversationScreenState extends State<ConversationScreen>
         _searching = true;
         _searchQuery = '';
       });
+    } else if (action == 'block') {
+      await _toggleContactBlock();
     } else if (action == 'info' &&
         _refreshCubit.repository is ChannelImageRepository) {
       await showChannelInfo(
@@ -376,12 +404,17 @@ class _ConversationScreenState extends State<ConversationScreen>
 
   @override
   Widget build(BuildContext context) {
+    final (blockStatus, updatingBlock) = context.select(
+      (ConversationCubit cubit) =>
+          (cubit.state.contactBlock, cubit.state.updatingContactBlock),
+    );
     context.select(
       (ConversationCubit cubit) =>
           (cubit.state.channel, cubit.state.resolvingChannel),
     );
     final chat = _refreshCubit.conversation;
     final canWrite = _refreshCubit.canWrite;
+    const callActionIconSize = 24.0;
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
       appBar: AppBar(
@@ -474,7 +507,8 @@ class _ConversationScreenState extends State<ConversationScreen>
             IconButton(
               tooltip: tr(context, 'Аудиозвонок'),
               onPressed: () => _startCall(false),
-              icon: const Icon(LucideIcons.phone, size: 21),
+              iconSize: callActionIconSize,
+              icon: const Icon(LucideIcons.phone, size: 20),
             ),
           if (_searching)
             IconButton(
@@ -490,7 +524,8 @@ class _ConversationScreenState extends State<ConversationScreen>
               key: const Key('conversation-video-call'),
               tooltip: tr(context, 'Видеозвонок'),
               onPressed: () => _startCall(true),
-              icon: const Icon(LucideIcons.video, size: 21),
+              iconSize: callActionIconSize,
+              icon: const Icon(LucideIcons.video),
             ),
           if (!_searching)
             AppActionMenuButton<String>(
@@ -517,6 +552,23 @@ class _ConversationScreenState extends State<ConversationScreen>
                     icon: LucideIcons.archive,
                   ),
                 ],
+                if (blockStatus != null)
+                  [
+                    AppMenuAction(
+                      value: 'block',
+                      label: tr(
+                        context,
+                        blockStatus.blockedByMe
+                            ? 'Разблокировать контакт'
+                            : 'Заблокировать контакт',
+                      ),
+                      icon: blockStatus.blockedByMe
+                          ? LucideIcons.lockOpen
+                          : LucideIcons.ban,
+                      enabled: !updatingBlock,
+                      destructive: !blockStatus.blockedByMe,
+                    ),
+                  ],
               ],
               onSelected: _headerAction,
             ),
@@ -527,6 +579,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         child: BlocConsumer<ConversationCubit, ConversationState>(
           listenWhen: (previous, current) =>
               previous.replyTo?.id != current.replyTo?.id ||
+              previous.contactBlock != current.contactBlock ||
               previous.messages.lastOrNull?.id !=
                   current.messages.lastOrNull?.id ||
               (previous.error != current.error &&
@@ -652,7 +705,39 @@ class _ConversationScreenState extends State<ConversationScreen>
                     onPressed: () => _refreshCubit.selectReply(null),
                   ),
                 ),
-              if (chat.isReadOnly)
+              if (state.contactBlock?.canInteract == false)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        LucideIcons.ban,
+                        size: 15,
+                        color: AppColors.of(context).muted,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          tr(context, 'Отправка сообщений недоступна'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.of(context).muted),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (state.contactBlockUnavailable)
+                TextButton(
+                  onPressed: _refreshCubit.refreshContactBlock,
+                  child: Text(
+                    tr(context, 'Не удалось загрузить статус блокировки'),
+                  ),
+                )
+              else if (chat.isReadOnly)
                 ListTile(
                   dense: true,
                   leading: const Icon(LucideIcons.lock),
@@ -1138,7 +1223,9 @@ class _MessageRow extends StatelessWidget {
         bottom: groupEnd ? 3 : 1,
       ),
       child: GestureDetector(
-        onLongPress: context.read<ConversationCubit>().canWrite
+        onLongPress:
+            (context.read<ConversationCubit>().canWrite ||
+                (isMine && context.read<ConversationCubit>().contactBlocked))
             ? () => showMessageActions(context, message, isMine)
             : null,
         child: Row(
@@ -2147,27 +2234,15 @@ class _Composer extends StatelessWidget {
         onSubmitted: (_) => onSend(),
         decoration: InputDecoration(
           hintText: tr(context, 'Сообщение'),
-          filled: true,
-          fillColor: Theme.of(
-            context,
-          ).colorScheme.onSurface.withValues(alpha: .045),
+          filled: false,
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
             vertical: AppSpacing.smMd,
           ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(22),
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(22),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(22),
-            borderSide: BorderSide.none,
-          ),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
         ),
       ),
     ),
