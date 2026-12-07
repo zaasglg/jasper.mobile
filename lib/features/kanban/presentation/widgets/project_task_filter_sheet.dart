@@ -7,7 +7,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/localization/app_translations.dart';
 import '../../../../core/theme/task_label_color.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/widgets/app_preference_segments.dart';
 import '../../../../core/widgets/user_avatar.dart';
 import '../../../projects/domain/entities/task_epic_model.dart';
 import '../../../tasks/domain/entities/task_label_model.dart';
@@ -292,15 +291,31 @@ class _ProjectTaskFilterSheetState extends State<ProjectTaskFilterSheet> {
                       ),
                       const SizedBox(height: 12),
                       _SectionTitle(tr(context, 'Состояние')),
-                      AppPreferenceSegments<TaskCompletionFilter>(
-                        value: filters.completion,
-                        options: {
-                          TaskCompletionFilter.all: tr(context, 'Все'),
-                          TaskCompletionFilter.done: tr(context, 'Готово'),
-                          TaskCompletionFilter.undone: tr(context, 'Не готово'),
+                      RadioGroup<TaskCompletionFilter>(
+                        groupValue: filters.completion,
+                        onChanged: (value) {
+                          if (value != null) {
+                            update(filters.copyWith(completion: value));
+                          }
                         },
-                        onChanged: (value) =>
-                            update(filters.copyWith(completion: value)),
+                        child: _FilterGroup(
+                          children: [
+                            RadioListTile<TaskCompletionFilter>(
+                              value: TaskCompletionFilter.all,
+                              title: Text(tr(context, 'Все задачи')),
+                            ),
+                            const _GroupDivider(),
+                            RadioListTile<TaskCompletionFilter>(
+                              value: TaskCompletionFilter.done,
+                              title: Text(tr(context, 'Завершённые')),
+                            ),
+                            const _GroupDivider(),
+                            RadioListTile<TaskCompletionFilter>(
+                              value: TaskCompletionFilter.undone,
+                              title: Text(tr(context, 'Незавершённые')),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 16),
                       _FilterGroup(

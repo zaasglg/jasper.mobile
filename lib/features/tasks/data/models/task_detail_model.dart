@@ -103,6 +103,21 @@ class TaskDetailModel extends Equatable {
   final int? estimateMinutes;
   final Map<String, Object?> raw;
 
+  List<TaskFileModel> get filesWithCommentAttachments {
+    final seen = files.map((file) => file._attachmentIdentity).toSet();
+    return [
+      ...files,
+      for (final comment in comments)
+        if (!comment.isDeleted)
+          for (final file in comment.files)
+            if (file.type != 'task-link' && seen.add(file._attachmentIdentity))
+              file.copyWith(
+                uploadedByName: file.uploadedByName ?? comment.author,
+                uploadedAt: file.uploadedAt ?? DateTime.tryParse(comment.time),
+              ),
+    ];
+  }
+
   int get checklistTotal =>
       checklists.fold<int>(0, (total, checklist) => total + checklist.total);
 
@@ -385,9 +400,7 @@ class TaskCommentModel extends Equatable {
           .asMap()
           .entries
           .map(
-            (entry) => entry.value.id.isEmpty
-                ? entry.value.copyWith(id: '$id-file-${entry.key}')
-                : entry.value,
+            (entry) => entry.value.copyWith(id: 'cfile__${id}__${entry.key}'),
           )
           .toList();
 
@@ -472,9 +485,9 @@ class TaskFileModel extends Equatable {
     return TaskFileModel(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
-      size: _parseInt(json['size']),
+      size: _parseFileSize(json['size']),
       type: json['type']?.toString() ?? '',
-      dataUrl: _optionalString(json['dataUrl']),
+      dataUrl: _optionalString(json['dataUrl']) ?? _optionalString(json['url']),
       uploadedByName: _optionalString(json['uploadedByName']),
       uploadedAt: _parseDate(json['uploadedAt']),
       raw: Map<String, Object?>.from(json),
@@ -489,6 +502,13 @@ class TaskFileModel extends Equatable {
   final String? uploadedByName;
   final DateTime? uploadedAt;
   final Map<String, Object?> raw;
+
+  (String, Object) get _attachmentIdentity {
+    final source = dataUrl;
+    if (source == null) return (name, size);
+    final referenceAt = source.indexOf('#orbita-r2=');
+    return (name, referenceAt >= 0 ? source.substring(referenceAt) : source);
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     ...raw,
@@ -629,6 +649,25 @@ String? _optionalString(dynamic value) {
 DateTime? _parseDate(dynamic value) {
   if (value == null) return null;
   return DateTime.tryParse(value.toString());
+}
+
+int _parseFileSize(dynamic value) {
+  if (value is num) return _parseInt(value);
+  final match = RegExp(
+    r'^([\d]+(?:[.,]\d+)?)\s*([a-zа-я]+)?$',
+    caseSensitive: false,
+  ).firstMatch(value?.toString().trim() ?? '');
+  if (match == null) return 0;
+  final amount = double.tryParse(match[1]!.replaceAll(',', '.'));
+  if (amount == null || !amount.isFinite) return 0;
+  final scale = switch (match[2]?.toLowerCase()) {
+    'kb' || 'kib' || 'кб' => 1024,
+    'mb' || 'mib' || 'мб' => 1024 * 1024,
+    'gb' || 'gib' || 'гб' => 1024 * 1024 * 1024,
+    _ => 1,
+  };
+  final bytes = amount * scale;
+  return bytes.isFinite ? bytes.round() : 0;
 }
 
 int _parseInt(dynamic value) {

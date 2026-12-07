@@ -1,13 +1,13 @@
+import 'video_note_button.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../../core/theme/app_icon_sizes.dart';
 import '../../../../core/widgets/app_action_menu.dart';
+import '../../../../core/widgets/app_composer_surface.dart';
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -61,8 +61,16 @@ class VoiceComposer extends StatefulWidget {
     this.onFiles,
     this.onGallery,
     this.onVideo,
+    this.leading,
+    this.controlSize = 48,
+    this.useGlass = true,
+    this.textSendKey = const Key('conversation-send'),
   });
   final Widget textField;
+  final Widget? leading;
+  final double controlSize;
+  final bool useGlass;
+  final Key textSendKey;
   final bool hasText;
   final bool isSending;
   final VoidCallback onTextSend;
@@ -278,15 +286,14 @@ class _VoiceComposerState extends State<VoiceComposer>
     final voice = _recording || _draft != null;
     final canSend = voice || widget.hasText;
     final showAttachments =
-        !voice &&
-        (widget.onGallery != null ||
-            widget.onFiles != null ||
-            widget.onVideo != null);
+        !voice && (widget.onGallery != null || widget.onFiles != null);
     final blocked = _busy || widget.isSending;
     final time =
         '${(_seconds ~/ 60).toString().padLeft(2, '0')}:${(_seconds % 60).toString().padLeft(2, '0')}';
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: widget.leading == null
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.end,
       children: [
         if (showAttachments)
           AppActionMenuButton<String>(
@@ -300,8 +307,6 @@ class _VoiceComposerState extends State<VoiceComposer>
                   widget.onGallery?.call();
                 case 'files':
                   widget.onFiles?.call();
-                case 'video':
-                  widget.onVideo?.call();
               }
             },
             groups: [
@@ -320,16 +325,9 @@ class _VoiceComposerState extends State<VoiceComposer>
                     icon: LucideIcons.paperclip,
                     opensSubmenu: true,
                   ),
-                if (widget.onVideo != null)
-                  AppMenuAction(
-                    value: 'video',
-                    label: tr(context, 'Видеозаметка'),
-                    icon: LucideIcons.video,
-                    opensSubmenu: true,
-                  ),
               ],
             ],
-            child: _ComposerSurface(
+            child: AppComposerSurface(
               circular: true,
               child: SizedBox.square(
                 dimension: 48,
@@ -342,10 +340,30 @@ class _VoiceComposerState extends State<VoiceComposer>
             ),
           ),
         if (showAttachments) const SizedBox(width: 8),
+        if (!canSend && widget.onVideo != null) ...[
+          AppComposerSurface(
+            circular: true,
+            useGlass: widget.useGlass,
+            child: VideoNoteButton(
+              buttonKey: const Key('conversation-video-note'),
+              enabled: !blocked && !_starting,
+              onTap: widget.onVideo!,
+              style: IconButton.styleFrom(
+                minimumSize: Size.square(widget.controlSize),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: colors.ink,
+                disabledForegroundColor: colors.muted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        if (!voice && widget.leading != null) widget.leading!,
         Expanded(
-          child: _ComposerSurface(
+          child: AppComposerSurface(
+            useGlass: widget.useGlass,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
+              constraints: BoxConstraints(minHeight: widget.controlSize),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 heightFactor: 1,
@@ -426,17 +444,19 @@ class _VoiceComposerState extends State<VoiceComposer>
                 : widget.hasText
                 ? tr(context, 'Отправить сообщение')
                 : tr(context, 'Записать голосовое сообщение'),
-            child: _ComposerSurface(
+            child: AppComposerSurface(
               circular: true,
               accent: canSend && !blocked,
+              useGlass: widget.useGlass,
               child: IconButton(
-                key: Key(
-                  voice
-                      ? 'voice-send'
-                      : widget.hasText
-                      ? 'conversation-send'
-                      : 'voice-record',
-                ),
+                key: voice
+                    ? const Key('voice-send')
+                    : widget.hasText
+                    ? widget.textSendKey
+                    : const Key('voice-record'),
+                tooltip: !voice && widget.hasText
+                    ? tr(context, 'Отправить')
+                    : null,
                 onPressed: blocked
                     ? null
                     : voice
@@ -445,7 +465,8 @@ class _VoiceComposerState extends State<VoiceComposer>
                     ? widget.onTextSend
                     : _start,
                 style: IconButton.styleFrom(
-                  minimumSize: const Size.square(48),
+                  minimumSize: Size.square(widget.controlSize),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   foregroundColor: canSend ? colors.onAccent : colors.ink,
                   disabledForegroundColor: colors.muted,
                 ),
@@ -466,45 +487,6 @@ class _VoiceComposerState extends State<VoiceComposer>
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ComposerSurface extends StatelessWidget {
-  const _ComposerSurface({
-    required this.child,
-    this.circular = false,
-    this.accent = false,
-  });
-
-  final Widget child;
-  final bool circular;
-  final bool accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    final highContrast = MediaQuery.highContrastOf(context);
-    final shape = circular
-        ? const LiquidGlassShape.circle()
-        : const LiquidGlassShape.rect(cornerRadius: 24);
-
-    if (defaultTargetPlatform == TargetPlatform.iOS &&
-        !highContrast &&
-        !accent) {
-      return LiquidGlassContainer(shape: shape, child: child);
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: accent ? colors.accent : colors.subtleSurface,
-        shape: circular ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: circular ? null : BorderRadius.circular(24),
-        border: accent
-            ? null
-            : Border.all(color: highContrast ? colors.ink : colors.border),
-      ),
-      child: child,
     );
   }
 }

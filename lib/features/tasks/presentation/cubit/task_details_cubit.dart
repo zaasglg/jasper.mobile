@@ -49,7 +49,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
         minutes,
         detail: state.detail,
       );
-      _applyPayload(payload);
+      _applySavedPayload(payload);
       await _reloadHistory(task.id);
     } on TaskDetailsException catch (error) {
       _rollback(error.message, task: task);
@@ -72,7 +72,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
         task.id,
         action,
       );
-      _applyPayload(payload);
+      _applySavedPayload(payload);
       await _reloadHistory(task.id);
     } on TaskDetailsException catch (error) {
       _rollback(error.message, task: task);
@@ -109,7 +109,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
             task.id,
             assignees.map((user) => user.userId).toList(),
           );
-      _applyPayload(payload);
+      _applySavedPayload(payload);
       await _reloadHistory(task.id);
       return true;
     } on TaskDetailsException catch (error) {
@@ -121,15 +121,21 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     }
   }
 
-  Future<void> load(String taskId, {ProjectTaskModel? initialTask}) async {
+  Future<void> load(
+    String taskId, {
+    ProjectTaskModel? initialTask,
+    bool showLoading = true,
+  }) async {
     final revision = ++_loadRevision;
-    emit(
-      state.copyWith(
-        status: TaskDetailsStatus.loading,
-        task: initialTask,
-        clearError: true,
-      ),
-    );
+    if (showLoading) {
+      emit(
+        state.copyWith(
+          status: TaskDetailsStatus.loading,
+          task: initialTask,
+          clearError: true,
+        ),
+      );
+    }
     try {
       final payload = await _repository.getTask(taskId);
       if (isClosed || revision != _loadRevision) return;
@@ -157,7 +163,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
   Future<void> refresh() async {
     final task = state.task;
     if (task == null) return;
-    await load(task.id, initialTask: task);
+    await load(task.id, initialTask: task, showLoading: false);
   }
 
   Future<void> toggleCompleted() async {
@@ -179,7 +185,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
         progress,
         status: status,
       );
-      _applyPayload(payload);
+      _applySavedPayload(payload);
     } on TaskDetailsException catch (error) {
       _rollback(error.message, task: oldTask);
     } catch (_) {
@@ -202,6 +208,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
         status,
       );
       if (!isClosed && state.task?.id == task.id) _applyPayload(payload);
+      _notifyRelatedTasks();
     } catch (error) {
       if (!isClosed && state.task?.id == task.id) {
         _rollback(
@@ -222,6 +229,17 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     }
     return (repository as TaskLabelCatalogRepository).getLabelCatalog(task.id);
   }
+
+  Future<bool> deleteCatalogLabel(String text, {required bool personal}) =>
+      _extras((_, task) async {
+        final repository = _repository;
+        if (repository is! TaskLabelCatalogDeletionRepository) {
+          throw const TaskDetailsException('Удаление меток недоступно.');
+        }
+        await (repository as TaskLabelCatalogDeletionRepository)
+            .deleteCatalogLabel(task.id, text, personal: personal);
+        await _refreshSavedTask(task.id);
+      });
 
   List<TaskLabelModel> labelsForScope(bool personal) {
     if (!personal) {
@@ -268,14 +286,12 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
         catalog,
       ).map((e) => TaskLabelDto.fromEntity(e).toJson()).toList();
     }
-    final saved = await _saveDetail(
+    return _saveDetail(
       state.detail.copyWith(
         raw: raw,
         labels: personal ? null : uniqueTaskLabels(labels),
       ),
     );
-    if (saved) _notifyRelatedTasks();
-    return saved;
   }
 
   void _notifyRelatedTasks() {
@@ -335,17 +351,13 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     return (repository as TaskExtrasRepository).getEpics(task.projectId);
   }
 
-  Future<bool> updateEpics(List<String> ids) async {
-    final saved = await _extras((repository, task) async {
-      final payload = await repository.updateEpics(
-        task.id,
-        ids.toSet().toList(),
-      );
-      _applyPayload(payload);
-    });
-    if (saved) _notifyRelatedTasks();
-    return saved;
-  }
+  Future<bool> updateEpics(List<String> ids) => _extras((
+    repository,
+    task,
+  ) async {
+    final payload = await repository.updateEpics(task.id, ids.toSet().toList());
+    _applySavedPayload(payload);
+  });
 
   Future<bool> saveResource(
     TaskResourceModel resource, {
@@ -361,11 +373,11 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
       );
     }
     await repository.saveResource(task.id, resource, create: create);
-    _applyPayload(await _repository.getTask(task.id));
+    await _refreshSavedTask(task.id);
   });
   Future<bool> deleteResource(String id) => _extras((repository, task) async {
     await repository.deleteResource(id);
-    _applyPayload(await _repository.getTask(task.id));
+    await _refreshSavedTask(task.id);
   });
 
   Future<bool> createResourcePair() => _extras((repository, task) async {
@@ -385,6 +397,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
       await repository.deleteResource(plan.id);
       rethrow;
     } finally {
+      if (fact != null) _notifyRelatedTasks();
       try {
         _applyPayload(await _repository.getTask(task.id));
       } on TaskDetailsException {
@@ -398,11 +411,14 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
 
   Future<bool> deleteResourcePair(List<TaskResourceModel> pair) =>
       _extras((repository, task) async {
+        var deleted = false;
         try {
           for (final resource in pair) {
             await repository.deleteResource(resource.id);
+            deleted = true;
           }
         } finally {
+          if (deleted) _notifyRelatedTasks();
           _applyPayload(await _repository.getTask(task.id));
         }
       });
@@ -417,7 +433,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
           id,
           changes,
         );
-        _applyPayload(await _repository.getTask(task.id));
+        await _refreshSavedTask(task.id);
       });
 
   Future<Map<String, Object?>> resourceHistory(
@@ -471,7 +487,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
         task.id,
         title,
       );
-      _applyPayload(payload);
+      _applySavedPayload(payload);
       await _reloadHistory(task.id);
       return true;
     } on TaskDetailsException catch (error) {
@@ -499,7 +515,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
         if (repository is! TaskDatesRepository) {
           throw const TaskDetailsException('Редактирование дат недоступно.');
         }
-        _applyPayload(
+        _applySavedPayload(
           await (repository as TaskDatesRepository).updateDates(
             task.id,
             start,
@@ -526,7 +542,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     emit(state.copyWith(isSaving: true, clearActionError: true));
     try {
       final payload = await request(repository as TaskAdvancedRepository, task);
-      _applyPayload(payload);
+      _applySavedPayload(payload);
       await _reloadHistory(task.id);
       return true;
     } catch (e) {
@@ -555,7 +571,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     );
     try {
       final payload = await _repository.updateEnd(task.id, deadline);
-      _applyPayload(payload);
+      _applySavedPayload(payload);
     } on TaskDetailsException catch (error) {
       _rollback(error.message, task: oldTask);
     }
@@ -744,6 +760,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
       try {
         final comment = await (repository as TaskAdvancedRepository)
             .postComment(task.id, value, files);
+        _notifyRelatedTasks();
         if (isClosed) return false;
         emit(
           state.copyWith(
@@ -833,7 +850,7 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     );
     try {
       final payload = await _repository.updateDetail(task.id, updated);
-      _applyPayload(payload);
+      _applySavedPayload(payload);
       await _reloadHistory(task.id);
       return true;
     } on TaskDetailsException catch (error) {
@@ -854,6 +871,16 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     } on TaskDetailsException {
       // A failed history refresh must not roll back a successfully saved task.
     }
+  }
+
+  Future<void> _refreshSavedTask(String taskId) async {
+    _notifyRelatedTasks();
+    if (!isClosed) _applyPayload(await _repository.getTask(taskId));
+  }
+
+  void _applySavedPayload(TaskDetailsPayload payload) {
+    _applyPayload(payload);
+    _notifyRelatedTasks();
   }
 
   void _applyPayload(TaskDetailsPayload payload) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -12,9 +13,17 @@ class WorkspaceSelectionStorage {
   // Expose a selection immediately while its secure-storage write is queued.
   static final _pendingSelections = Expando<_PendingSelection>();
 
-  Object stageSelection(String? id) {
-    final selection = _PendingSelection(id);
+  static final _selectionChanges = Expando<StreamController<void>>();
+
+  Stream<void> get selectionChanges =>
+      (_selectionChanges[this] ??= StreamController<void>.broadcast(
+        sync: true,
+      )).stream;
+
+  Object stageSelection(String? id, {List<String>? scope}) {
+    final selection = _PendingSelection(id, scope);
     _pendingSelections[this] = selection;
+    _selectionChanges[this]?.add(null);
     return selection;
   }
 
@@ -36,6 +45,8 @@ class WorkspaceSelectionStorage {
   }
 
   Future<List<String>?> readScope() async {
+    final scope = _pendingSelections[this]?.scope;
+    if (scope != null) return scope;
     final raw = await _storage.read(key: 'selected_workspace_scope');
     if (raw == null) return null;
     try {
@@ -58,6 +69,7 @@ class WorkspaceSelectionStorage {
 }
 
 class _PendingSelection {
-  _PendingSelection(this.id);
+  _PendingSelection(this.id, this.scope);
   final String? id;
+  final List<String>? scope;
 }

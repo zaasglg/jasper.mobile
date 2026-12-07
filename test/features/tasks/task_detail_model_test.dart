@@ -2,6 +2,47 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jospar/features/tasks/data/models/task_detail_model.dart';
 
 void main() {
+  test('collects web comment attachments without duplicating task files', () {
+    final detail = TaskDetailModel.fromJson({
+      'files': [
+        {
+          'id': 'file',
+          'name': 'photo.png',
+          'dataUrl': 'https://files.example/photo?first#orbita-r2=ref',
+        },
+      ],
+      'comments': [
+        {
+          'id': 'comment',
+          'text': '',
+          'author': 'Author',
+          'files': [
+            {
+              'name': 'photo.png',
+              'dataUrl': 'https://files.example/photo?second#orbita-r2=ref',
+            },
+            {
+              'name': 'document.pdf',
+              'type': 'application/pdf',
+              'size': '1,5 MB',
+              'dataUrl': 'data:application/pdf;base64,SGk=',
+            },
+          ],
+        },
+      ],
+    });
+    expect(detail.comments.single.files, hasLength(2));
+    expect(detail.filesWithCommentAttachments.map((file) => file.name), [
+      'photo.png',
+      'document.pdf',
+    ]);
+    final document = detail.filesWithCommentAttachments.last;
+    expect(document.id, 'cfile__comment__1');
+    expect(document.size, 1572864);
+    expect(document.uploadedByName, 'Author');
+    expect(detail.toJson()['files'], hasLength(1));
+  });
+
   test('clearing checklist metadata overrides raw server values', () {
     final item = TaskChecklistItemModel.fromJson({
       'id': 'one',

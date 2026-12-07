@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_form_surface.dart';
+import '../../../../core/widgets/app_settings_group.dart';
 import '../../../tasks/domain/entities/kanban_column_model.dart';
 import '../../../workspaces/domain/entities/workspace_model.dart';
 import '../../domain/entities/task_move_target.dart';
@@ -267,6 +268,7 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final currentTask = widget.state.tasks
         .where((task) => task.id == widget.task.id && !task.archived)
         .firstOrNull;
@@ -330,8 +332,8 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                           Text(
                             tr(context, 'Переместить задачу'),
                             style: GoogleFonts.inter(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -357,18 +359,34 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ListTile(
-                        key: const Key('task-move-planner'),
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(LucideIcons.calendarPlus),
-                        title: Text(tr(context, 'В ежедневник')),
-                        enabled: !_saving && available,
-                        onTap: () =>
-                            Navigator.pop(context, TaskMoveDestination.planner),
+                      AppSettingsGroup(
+                        radius: 20,
+                        children: [
+                          ListTile(
+                            key: const Key('task-move-planner'),
+                            leading: CircleAvatar(
+                              radius: 17,
+                              backgroundColor: colors.primaryContainer,
+                              foregroundColor: colors.onPrimaryContainer,
+                              child: const Icon(
+                                LucideIcons.calendarPlus,
+                                size: 18,
+                              ),
+                            ),
+                            title: Text(tr(context, 'В ежедневник')),
+                            trailing: const Icon(
+                              LucideIcons.chevronRight,
+                              size: 18,
+                            ),
+                            enabled: !_saving && available,
+                            onTap: () => Navigator.pop(
+                              context,
+                              TaskMoveDestination.planner,
+                            ),
+                          ),
+                        ],
                       ),
-                      const Divider(height: 16),
+                      const SizedBox(height: 16),
                       AppFormField(
                         key: const Key('move-workspace-field'),
                         label: tr(context, 'workspace'),
@@ -483,7 +501,7 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                                 ? AppColors.accent.withValues(alpha: .06)
                                 : AppColors.of(context).subtleSurface,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(16),
                               side: BorderSide(
                                 color: item == column
                                     ? AppColors.accent.withValues(alpha: .4)
@@ -494,8 +512,9 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                               key: ValueKey('move-to-${item.id}'),
                               tileColor: Colors.transparent,
                               selectedTileColor: Colors.transparent,
+                              selected: item == column,
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(16),
                               ),
                               leading: Icon(
                                 LucideIcons.columns3,
@@ -616,9 +635,7 @@ class _TaskMoveSheetState extends State<TaskMoveSheet> {
                       onPressed: canMove ? () => _confirm(column) : null,
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(50),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        shape: const StadiumBorder(),
                       ),
                       child: _saving
                           ? const SizedBox.square(

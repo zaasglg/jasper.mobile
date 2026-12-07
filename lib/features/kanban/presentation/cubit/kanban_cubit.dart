@@ -419,12 +419,93 @@ class KanbanCubit extends Cubit<KanbanState> {
     }
   }
 
+  Future<bool> updateTaskDates(
+    ProjectTaskModel task,
+    DateTime? start,
+    DateTime? end,
+  ) async {
+    if (start != null && end != null && start.isAfter(end)) return false;
+    final repository = _repository;
+    if (repository is! KanbanCardMetadataRepository) return false;
+    return _updateCard(
+      task,
+      () => (repository as KanbanCardMetadataRepository)
+          .updateCardMetadata(task.id, {
+            'start': start?.toUtc().toIso8601String(),
+            'end': end?.toUtc().toIso8601String(),
+          }),
+    );
+  }
+
+  Future<bool> toggleTaskPin(ProjectTaskModel task) async {
+    final repository = _repository;
+    if (task.archived || repository is! KanbanCardMetadataRepository) {
+      return false;
+    }
+    final pinned = task.isPinnedInKanban;
+    if (!pinned &&
+        state.tasks
+                .where(
+                  (item) =>
+                      !item.archived &&
+                      item.status.toUpperCase() == task.status.toUpperCase() &&
+                      item.isPinnedInKanban,
+                )
+                .length >=
+            3) {
+      _actionError('В колонке можно закрепить не больше трёх задач.');
+      return false;
+    }
+    return _updateCard(
+      task,
+      () => (repository as KanbanCardMetadataRepository).updateCardMetadata(
+        task.id,
+        {
+          'detail': {'__boardSummary': true, 'columnPinned': !pinned},
+        },
+      ),
+    );
+  }
+
+  Future<bool?> toggleTaskSubscription(ProjectTaskModel task) async {
+    final repository = _repository;
+    if (!_canUpdateTask(task) || repository is! KanbanCardMetadataRepository) {
+      return null;
+    }
+    final revision = _beginTaskOperation();
+    emit(
+      state.copyWith(
+        movingTaskIds: {...state.movingTaskIds, task.id},
+        clearActionError: true,
+      ),
+    );
+    try {
+      final result = await (repository as KanbanCardMetadataRepository)
+          .toggleTaskSubscription(task.id);
+      return _isCurrentOperation(revision) ? result : null;
+    } catch (error) {
+      if (_isCurrentOperation(revision)) {
+        _actionError(
+          error is KanbanException
+              ? error.message
+              : 'Не удалось изменить подписку.',
+        );
+      }
+      return null;
+    } finally {
+      if (_isCurrentOperation(revision)) {
+        emit(state.copyWith(movingTaskIds: _withoutTask(task.id)));
+        _finishTaskOperation();
+      }
+    }
+  }
+
   Future<bool> moveTask(
     ProjectTaskModel task,
     String targetStatus,
     int position,
   ) async {
-    if (!_canUpdateTask(task)) return false;
+    if (task.archived || !_canUpdateTask(task)) return false;
     final target = state.columns
         .where(
           (column) =>
@@ -517,7 +598,7 @@ class KanbanCubit extends Cubit<KanbanState> {
     ProjectTaskModel task,
     TaskMoveTarget target,
   ) async {
-    if (!_canUpdateTask(task)) return false;
+    if (task.archived || !_canUpdateTask(task)) return false;
     if (target.projectId == state.projectId) {
       final count = state.tasks
           .where(

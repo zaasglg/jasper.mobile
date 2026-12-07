@@ -2,9 +2,9 @@ import 'package:jospar/core/theme/app_theme.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
 import 'package:jospar/features/projects/domain/entities/create_project_request.dart';
 import 'package:flutter/material.dart';
-import 'package:forui/forui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jospar/core/widgets/app_composer_surface.dart';
 import 'package:jospar/features/projects/domain/repositories/project_repository.dart';
 import 'package:jospar/features/projects/presentation/cubit/projects_cubit.dart';
 import 'package:jospar/features/projects/presentation/widgets/create_project_sheet.dart';
@@ -22,9 +22,9 @@ void main() {
     await _pumpSheet(tester, cubit, [sales, support], theme: AppTheme.dark);
     const colors = AppPalette(true);
     for (final field in tester.widgetList<TextField>(find.byType(TextField))) {
-      expect(field.decoration!.fillColor, colors.subtleSurface);
-      expect(field.style!.color, colors.ink);
+      expect(field.decoration!.filled, isFalse);
     }
+    expect(find.byType(AppComposerSurface), findsNWidgets(4));
     final menu = find.byKey(const Key('project_workspace_dropdown'));
     await tester.tap(menu);
     await tester.pumpAndSettle();
@@ -48,14 +48,9 @@ void main() {
     expect(find.text('Новый проект'), findsOneWidget);
     expect(
       tester.widget(find.byKey(const Key('submit_project_button'))),
-      isA<FButton>(),
+      isA<FilledButton>(),
     );
-    expect(
-      tester
-          .widget<FButton>(find.byKey(const Key('cancel_project_button')))
-          .variant,
-      FButtonVariant.outline,
-    );
+    expect(find.byTooltip('Закрыть'), findsOneWidget);
 
     expect(find.text('Продажи'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('submit_project_button')));
@@ -70,6 +65,9 @@ void main() {
   testWidgets('workspace dropdown controls workspaceId sent to create', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final repository = _RecordingProjectRepository();
     final cubit = ProjectsCubit(repository);
     await cubit.loadForWorkspace(sales.id);
@@ -106,6 +104,9 @@ void main() {
   testWidgets(
     'subproject hides the workspace picker and inherits the parent workspace',
     (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final repository = _RecordingProjectRepository();
       final cubit = ProjectsCubit(repository);
       await cubit.loadForWorkspace(sales.id);
@@ -117,24 +118,44 @@ void main() {
         start: null,
         end: null,
       );
-      await _pumpSheet(tester, cubit, [support, sales], parent: parent);
+      await _pumpSheet(
+        tester,
+        cubit,
+        [support, sales],
+        parent: parent,
+        theme: AppTheme.dark,
+      );
       expect(find.byKey(const Key('project_workspace_dropdown')), findsNothing);
       expect(find.text('Новый подпроект'), findsOneWidget);
       expect(find.text('Родительский проект: Основной'), findsOneWidget);
-      await tester.enterText(
-        find.descendant(
-          of: find.byKey(const Key('project_name_field')),
-          matching: find.byType(TextFormField),
-        ),
-        'Подпроект',
+      final submit = find.byKey(const Key('submit_project_button'));
+      expect(tester.widget(submit), isA<FilledButton>());
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text('Укажите название'), findsOneWidget);
+      expect(repository.createCalls, 0);
+
+      final name = find.descendant(
+        of: find.byKey(const Key('project_name_field')),
+        matching: find.byType(TextFormField),
       );
-      await tester.ensureVisible(
-        find.byKey(const Key('submit_project_button')),
-      );
-      await tester.tap(find.byKey(const Key('submit_project_button')));
+      await tester.ensureVisible(name);
+      await tester.enterText(name, 'Подпроект');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Название подпроекта'), findsOneWidget);
+      final cover = find.byTooltip('Космос');
+      await tester.ensureVisible(cover);
+      await tester.pumpAndSettle();
+      await tester.tap(cover);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(repository.lastRequest?.parentId, 'parent');
       expect(repository.lastRequest?.workspaceId, 'w1');
+      expect(repository.lastRequest?.cover, 'orbit');
       await cubit.close();
     },
   );

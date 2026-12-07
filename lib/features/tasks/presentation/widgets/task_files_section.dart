@@ -1,5 +1,5 @@
+import 'task_attachment_thumbnail.dart';
 import 'package:jospar/core/localization/app_translations.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -52,35 +52,16 @@ class TaskFilesSection extends StatelessWidget {
           ? const Color(0xFFD85F55)
           : AppColors.accent,
     );
-    Widget child = fallback();
-    if (StorageCollector.classify(file.name, file.type) ==
-            StorageFileKind.image &&
-        file.dataUrl != null) {
-      final url = file.dataUrl!;
-      if (url.startsWith('data:')) {
-        try {
-          child = Image.memory(
-            UriData.parse(url).contentAsBytes(),
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: double.infinity,
-            cacheWidth: small ? 100 : 420,
-            errorBuilder: (_, _, _) => fallback(),
-          );
-        } catch (_) {
-          /* Keep the format icon for malformed image data. */
-        }
-      } else if (['http', 'https'].contains(Uri.tryParse(url)?.scheme)) {
-        child = CachedNetworkImage(
-          imageUrl: url,
-          fit: BoxFit.cover,
-          width: double.infinity,
-          height: double.infinity,
-          memCacheWidth: small ? 100 : 420,
-          errorWidget: (_, _, _) => fallback(),
-        );
-      }
-    }
+    final child =
+        StorageCollector.classify(file.name, file.type) == StorageFileKind.image
+        ? SizedBox.expand(
+            child: TaskAttachmentThumbnail(
+              file: file,
+              cacheWidth: small ? 100 : 420,
+              fallback: Center(child: fallback()),
+            ),
+          )
+        : fallback();
     return ClipRRect(
       borderRadius: BorderRadius.circular(small ? 8 : 4),
       child: ColoredBox(

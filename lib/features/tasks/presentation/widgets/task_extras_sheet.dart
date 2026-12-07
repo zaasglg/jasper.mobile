@@ -17,6 +17,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_ui_tokens.dart';
 import '../../../../core/theme/task_label_color.dart';
 import '../../../../core/widgets/app_form_surface.dart';
+import '../../../../core/widgets/app_settings_group.dart';
 import '../../data/models/task_detail_model.dart';
 import '../cubit/task_details_cubit.dart';
 import '../cubit/task_details_state.dart';
@@ -34,6 +35,7 @@ Future<void> showTaskExtras(BuildContext context, TaskExtraTab tab) =>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      useRootNavigator: tab == TaskExtraTab.labels,
       useSafeArea: true,
       builder: (_) => BlocProvider.value(
         value: context.read<TaskDetailsCubit>(),
@@ -42,8 +44,13 @@ Future<void> showTaskExtras(BuildContext context, TaskExtraTab tab) =>
     );
 
 class TaskExtrasSheet extends StatefulWidget {
-  const TaskExtrasSheet({required this.tab, super.key});
+  const TaskExtrasSheet({
+    required this.tab,
+    this.allowCatalogDeletion = false,
+    super.key,
+  });
   final TaskExtraTab tab;
+  final bool allowCatalogDeletion;
   @override
   State<TaskExtrasSheet> createState() => _TaskExtrasSheetState();
 }
@@ -131,7 +138,9 @@ class _TaskExtrasSheetState extends State<TaskExtrasSheet> {
                     ),
                   Flexible(
                     child: switch (widget.tab) {
-                      TaskExtraTab.labels => const TaskLabelsEditor(),
+                      TaskExtraTab.labels => TaskLabelsEditor(
+                        allowCatalogDeletion: widget.allowCatalogDeletion,
+                      ),
                       TaskExtraTab.epics => _EpicsEditor(),
                       TaskExtraTab.resources => ListView(
                         shrinkWrap: true,
@@ -191,7 +200,8 @@ class _TaskExtrasSheetState extends State<TaskExtrasSheet> {
                         shrinkWrap: true,
                         padding: const EdgeInsets.all(20),
                         children: [
-                          for (final file in state.detail.files)
+                          for (final file
+                              in state.detail.filesWithCommentAttachments)
                             ListTile(
                               contentPadding: EdgeInsets.zero,
                               title: Text(file.name),
@@ -205,28 +215,33 @@ class _TaskExtrasSheetState extends State<TaskExtrasSheet> {
                                 size: AppIconSizes.standard,
                               ),
                               onTap: () => _download(file),
-                              trailing: IconButton(
-                                tooltip: tr(context, 'Удалить файл'),
-                                onPressed: busy
-                                    ? null
-                                    : () async {
-                                        if (await showAppConfirmation(
-                                          context,
-                                          tr(context, 'Удалить файл?'),
-                                          file.name,
-                                          confirmLabel: 'Удалить',
-                                          destructive: true,
-                                        )) {
-                                          await cubit.removeFile(file.id);
-                                        }
-                                      },
-                                icon: const Icon(
-                                  LucideIcons.trash2,
-                                  size: AppIconSizes.standard,
-                                ),
-                              ),
+                              trailing:
+                                  state.detail.files.any(
+                                    (item) => item.id == file.id,
+                                  )
+                                  ? IconButton(
+                                      tooltip: tr(context, 'Удалить файл'),
+                                      onPressed: busy
+                                          ? null
+                                          : () async {
+                                              if (await showAppConfirmation(
+                                                context,
+                                                tr(context, 'Удалить файл?'),
+                                                file.name,
+                                                confirmLabel: 'Удалить',
+                                                destructive: true,
+                                              )) {
+                                                await cubit.removeFile(file.id);
+                                              }
+                                            },
+                                      icon: const Icon(
+                                        LucideIcons.trash2,
+                                        size: AppIconSizes.standard,
+                                      ),
+                                    )
+                                  : null,
                             ),
-                          if (state.detail.files.isEmpty)
+                          if (state.detail.filesWithCommentAttachments.isEmpty)
                             Text(tr(context, 'Нет файлов')),
                           TextButton.icon(
                             onPressed: busy ? null : () => _pickFiles(cubit),
@@ -416,29 +431,19 @@ class _EpicsEditorState extends State<_EpicsEditor> {
               )?.copyWith(color: AppColors.of(context).muted),
             ),
           ),
-          for (final epic in available)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Material(
-                color: ids.contains(epic.id)
-                    ? AppColors.accent.withValues(alpha: .07)
-                    : AppColors.of(context).subtleSurface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  side: BorderSide(
-                    color: ids.contains(epic.id)
-                        ? AppColors.accent.withValues(alpha: .28)
-                        : AppColors.of(context).border,
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: CheckboxListTile(
+          AppSettingsGroup(
+            radius: 22,
+            dividerInset: 42,
+            children: [
+              for (final epic in available)
+                CheckboxListTile(
                   key: ValueKey<String>('task-epic-${epic.id}'),
                   dense: true,
-                  visualDensity: const VisualDensity(vertical: -2),
-                  contentPadding: const EdgeInsets.only(
-                    left: AppSpacing.md,
-                    right: AppSpacing.sm,
+                  checkboxShape: const CircleBorder(),
+                  tileColor: Colors.transparent,
+                  contentPadding: const EdgeInsetsDirectional.only(
+                    start: AppSpacing.md,
+                    end: AppSpacing.sm,
                   ),
                   controlAffinity: ListTileControlAffinity.trailing,
                   secondary: Container(
@@ -473,8 +478,8 @@ class _EpicsEditorState extends State<_EpicsEditor> {
                           cubit.updateEpics(updated.toList());
                         },
                 ),
-              ),
-            ),
+            ],
+          ),
         ],
       );
     },

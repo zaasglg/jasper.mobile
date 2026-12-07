@@ -37,23 +37,15 @@ class TaskLocationSection extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Row(
-        children: [
-          const Icon(LucideIcons.mapPin, size: AppIconSizes.standard),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              tr(context, 'Местоположение'),
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-          ),
-          IconButton(
+      if (location != null)
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: IconButton(
             tooltip: tr(context, 'Изменить местоположение'),
             onPressed: enabled ? () => _edit(context) : null,
             icon: const Icon(LucideIcons.pencil, size: AppIconSizes.standard),
           ),
-        ],
-      ),
+        ),
       if (location == null)
         TextButton.icon(
           onPressed: enabled ? () => _edit(context) : null,

@@ -13,7 +13,10 @@ import '../../domain/entities/kanban_board_data.dart';
 import '../../domain/repositories/kanban_repository.dart';
 
 class KanbanRepositoryImpl
-    implements KanbanRepository, KanbanColumnCopyRepository {
+    implements
+        KanbanRepository,
+        KanbanColumnCopyRepository,
+        KanbanCardMetadataRepository {
   KanbanRepositoryImpl(this._dio);
 
   final Dio _dio;
@@ -152,6 +155,43 @@ class KanbanRepositoryImpl
       throw _exception(error, 'создать задачу');
     } on KanbanException {
       rethrow;
+    }
+  }
+
+  @override
+  Future<ProjectTaskModel> updateCardMetadata(
+    String taskId,
+    Map<String, dynamic> patch,
+  ) async {
+    try {
+      final response = await _dio.patch<dynamic>(
+        'project-tasks/${Uri.encodeComponent(taskId)}',
+        data: patch,
+      );
+      return ProjectTaskDto.fromJson(_object(response.data)).toEntity();
+    } on DioException catch (error) {
+      throw _exception(error, 'сохранить изменения задачи');
+    }
+  }
+
+  @override
+  Future<bool> toggleTaskSubscription(String taskId) async {
+    final path = 'project-tasks/${Uri.encodeComponent(taskId)}/subscribe';
+    try {
+      final current = _object(
+        (await _dio.get<dynamic>(path)).data,
+      )['subscribed'];
+      if (current is! bool) {
+        throw const KanbanException('Не удалось проверить подписку.');
+      }
+      if (current) {
+        await _dio.delete<dynamic>(path);
+      } else {
+        await _dio.post<dynamic>(path);
+      }
+      return !current;
+    } on DioException catch (error) {
+      throw _exception(error, 'изменить подписку');
     }
   }
 

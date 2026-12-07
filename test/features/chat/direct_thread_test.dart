@@ -10,6 +10,9 @@ class _Workspace extends WorkspaceSelectionStorage {
 
   @override
   Future<String?> read() async => 'workspace';
+
+  @override
+  Future<List<String>?> readScope() async => null;
 }
 
 void main() {

@@ -1,8 +1,10 @@
+import '../../../collaboration/domain/project_participants_repository.dart';
 import 'package:forui/forui.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../tasks/presentation/cubit/task_details_cubit.dart';
 import '../../../tasks/presentation/cubit/task_details_state.dart';
 import '../../../tasks/presentation/widgets/task_extras_sheet.dart';
+import '../../../tasks/presentation/widgets/task_dates_sheet.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../projects/domain/entities/project_task_cover.dart';
 import '../../../projects/domain/entities/project_task_model.dart';
@@ -55,6 +57,7 @@ Future<void> handleTaskCardAction(
     case TaskCardAction.labels:
       await showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         showDragHandle: true,
         useSafeArea: true,
@@ -69,7 +72,38 @@ Future<void> handleTaskCardAction(
           ),
         ),
       );
-      if (!cubit.isClosed) await cubit.load(task.projectId, refresh: true);
+      if (!cubit.isClosed && cubit.state.projectId == task.projectId) {
+        await cubit.load(task.projectId, refresh: true);
+      }
+    case TaskCardAction.dates:
+      if (!await _canOpenTaskDates(context, task.projectId) ||
+          !context.mounted) {
+        return;
+      }
+      await showTaskDatesSheet(
+        context,
+        start: task.start,
+        end: task.end,
+        onSave: (start, end) => cubit.updateTaskDates(task, start, end),
+      );
+    case TaskCardAction.pin:
+      await cubit.toggleTaskPin(task);
+    case TaskCardAction.subscription:
+      final subscribed = await cubit.toggleTaskSubscription(task);
+      if (!context.mounted || subscribed == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        appSnackBar(
+          context: context,
+          content: Text(
+            tr(
+              context,
+              subscribed
+                  ? 'Вы подписались на задачу'
+                  : 'Вы отписались от задачи',
+            ),
+          ),
+        ),
+      );
     case TaskCardAction.cover:
       await showModalBottomSheet<void>(
         context: context,
@@ -93,6 +127,30 @@ Future<void> handleTaskCardAction(
   }
 }
 
+Future<bool> _canOpenTaskDates(BuildContext context, String projectId) async {
+  if (!sl.isRegistered<ProjectParticipantsRepository>()) return true;
+  String message;
+  try {
+    final role = await sl<ProjectParticipantsRepository>().myRole(projectId);
+    if (const {'ADMIN', 'SUPER_ADMIN'}.contains(role.trim().toUpperCase())) {
+      return true;
+    }
+    message = 'Сроки может менять администратор проекта.';
+  } catch (_) {
+    message = 'Не удалось проверить права. Попробуйте ещё раз.';
+  }
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      appSnackBar(
+        context: context,
+        tone: AppSnackBarTone.error,
+        content: Text(tr(context, message)),
+      ),
+    );
+  }
+  return false;
+}
+
 class _TaskExtrasActionSheet extends StatelessWidget {
   const _TaskExtrasActionSheet({required this.task, required this.tab});
 
@@ -104,7 +162,7 @@ class _TaskExtrasActionSheet extends StatelessWidget {
       BlocBuilder<TaskDetailsCubit, TaskDetailsState>(
         builder: (context, state) {
           if (state.status == TaskDetailsStatus.success) {
-            return TaskExtrasSheet(tab: tab);
+            return TaskExtrasSheet(tab: tab, allowCatalogDeletion: true);
           }
           return SafeArea(
             child: Padding(

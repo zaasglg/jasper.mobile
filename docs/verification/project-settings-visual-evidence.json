@@ -1,31 +1,60 @@
 {
-  "scope": "Project settings: remove date controls and group form",
-  "comparison": "existing-system",
+  "scope": "Project settings redesign inspired by iOS 27",
+  "comparison": "Visual comparison of generated concept and Flutter widget render",
+  "reference": {
+    "kind": "ImageGen concept",
+    "width": 853,
+    "height": 1844
+  },
   "sources": [
     {
-      "path": "/Users/erdaulettojbekov/Developer/jospar/lib/features/collaboration/presentation/space_management_screen.dart",
-      "sha256": "cbfca753d04bbb923abc5530f01bcb2f92a28aece9eb2a310a3b97151b74fa3f"
+      "path": "lib/features/collaboration/presentation/space_management_screen.dart",
+      "sha256": "dafd2768f8321c93bb5f1aa89ca899998600b23fca8e541458b642d3f4b7d2a4"
+    },
+    {
+      "path": "lib/features/projects/presentation/widgets/project_cover_picker.dart",
+      "sha256": "ac37308e3b9ecedee4a801698b44f7ce0eb45d9297a7e364dd390bb88cf1923f"
+    },
+    {
+      "path": "assets/l10n/mobile_kk.json",
+      "sha256": "8c7b7d0966e76edfd235cdb3fb5e056b21f8bf492a3bb86c4b691b0f7e62e492"
+    },
+    {
+      "path": "test/features/collaboration/project_settings_screen_test.dart",
+      "sha256": "ec2d32f7844d7d3f0269dee44503d5f046e463365c2e70614bf3d29ebeca2327"
+    },
+    {
+      "path": "lib/core/widgets/app_composer_surface.dart",
+      "sha256": "706cce931f15e1656179c5f31d123ccdf5f509bf6bfcf02ae590e67d6799c174"
+    },
+    {
+      "path": "lib/features/chat/presentation/widgets/voice_composer.dart",
+      "sha256": "0b365d4b9f610d65bcc7d966a125052988f06876910dfb13a07f531da1986ed9"
     }
   ],
   "environment": {
-    "kind": "Flutter widget test render",
+    "kind": "Flutter widget test render with iOS platform styling and Flutter glass fallback",
     "width": 390,
     "height": 844,
-    "font": "SFNS substituted for Manrope"
+    "font": "SFNS substituted for Inter"
   },
   "artifacts": [
     {
-      "path": "/Users/erdaulettojbekov/Developer/jospar/test/features/collaboration/goldens/project_settings.png",
-      "sha256": "297058c08845e168590785e64b6e895e137c0cdf65e05a7ff409f5b5e66d3e46"
+      "path": "test/features/collaboration/goldens/project_settings.png",
+      "sha256": "b715142355b129b65733dfb5b419260e35ea7badb37fca48a07c39421b089bfd"
     }
   ],
   "checks": {
-    "saveWithoutDates": "passed",
-    "narrowLayout": "passed",
+    "lightGolden": "passed and visually inspected",
+    "darkLayout": "passed at 320×700 with 150% text scale",
+    "saveAndRemoveCover": "passed at 390×844",
+    "flutterAnalyze": "passed",
     "nativeSimulator": "not run",
-    "actionSpacing": "Inspected at 390x844: inset icons, unified action surface and divider"
+    "fieldEditing": "passed: keyboard Next focuses the code field and edited description is saved at 390×844",
+    "glassFields": "passed: project fields reuse the discussion composer surface; Flutter fallback visually inspected; native iOS not run"
   },
   "limitations": [
-    "Widget render only; native simulator and exact production font not verified"
+    "The fixture uses demo data and a substitute font.",
+    "The concept was adapted to the four existing cover presets, project palette and live Flutter controls."
   ]
 }

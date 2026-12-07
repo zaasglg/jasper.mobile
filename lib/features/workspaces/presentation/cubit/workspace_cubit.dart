@@ -22,8 +22,8 @@ class WorkspaceCubit extends Cubit<WorkspaceState> {
   Future<void> _selectionWrites = Future<void>.value();
   int _selectionRevision = 0;
 
-  Future<void> _writeSelection(String? id) {
-    final selection = _selectionStorage.stageSelection(id);
+  Future<void> _writeSelection(String? id, {List<String>? scope}) {
+    final selection = _selectionStorage.stageSelection(id, scope: scope);
     final result = _selectionWrites
         .then((_) async {
           if (isClosed) return;
@@ -31,6 +31,7 @@ class WorkspaceCubit extends Cubit<WorkspaceState> {
             await _selectionStorage.clear();
           } else {
             await _selectionStorage.save(id);
+            if (scope != null) await _selectionStorage.saveScope(scope);
           }
         })
         .whenComplete(() => _selectionStorage.finishSelection(selection));
@@ -245,18 +246,8 @@ class WorkspaceCubit extends Cubit<WorkspaceState> {
     }
   }
 
-  Future<void> _writeScope(String id, Set<String> ids, {bool all = false}) {
-    final primary = _writeSelection(id);
-    final result = _selectionWrites.then((_) async {
-      await primary;
-      await _selectionStorage.saveScope(all ? const [] : ids);
-    });
-    _selectionWrites = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    return result;
-  }
+  Future<void> _writeScope(String id, Set<String> ids, {bool all = false}) =>
+      _writeSelection(id, scope: all ? const [] : List.unmodifiable(ids));
 
   Future<void> toggle(WorkspaceModel workspace) async {
     final current = state;

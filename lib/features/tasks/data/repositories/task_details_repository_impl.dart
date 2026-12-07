@@ -17,6 +17,7 @@ class TaskDetailsRepositoryImpl
         TaskResourceCreationRepository,
         TaskResourceReadRepository,
         TaskLabelCatalogRepository,
+        TaskLabelCatalogDeletionRepository,
         TaskDatesRepository,
         TaskResourceOperationsRepository,
         TaskAdvancedRepository,
@@ -161,7 +162,34 @@ class TaskDetailsRepositoryImpl
                 .toList(),
         },
       );
-      return TaskCommentModel.fromJson(_object(response.data));
+      final comment = TaskCommentModel.fromJson(_object(response.data));
+      final serverFiles = comment.raw['files'];
+      if (files.isEmpty ||
+          serverFiles is! List ||
+          serverFiles.length != files.length) {
+        return comment;
+      }
+      return comment.copyWith(
+        raw: {
+          ...comment.raw,
+          'files': [
+            for (var i = 0; i < files.length; i++)
+              if (serverFiles[i] case final Map returned)
+                {
+                  ...returned,
+                  if (returned['name'] == files[i].name &&
+                      (returned['dataUrl'] == null ||
+                          returned['dataUrl'].toString().startsWith(
+                            'orbita-r2:',
+                          )) &&
+                      files[i].dataUrl?.startsWith('data:') == true)
+                    'dataUrl': files[i].dataUrl,
+                }
+              else
+                serverFiles[i],
+          ],
+        },
+      );
     } on DioException catch (e) {
       throw TaskDetailsException(_messageFor(e, 'отправить комментарий'));
     }
@@ -177,6 +205,22 @@ class TaskDetailsRepositoryImpl
       return TaskLabelCatalogDto.fromJson(_object(response.data)).toEntity();
     } on DioException catch (e) {
       throw TaskDetailsException(_messageFor(e, 'загрузить метки'));
+    }
+  }
+
+  @override
+  Future<void> deleteCatalogLabel(
+    String taskId,
+    String text, {
+    required bool personal,
+  }) async {
+    try {
+      await _dio.delete<dynamic>(
+        'project-tasks/${Uri.encodeComponent(taskId)}/label-catalog',
+        data: {'scope': personal ? 'personal' : 'shared', 'text': text},
+      );
+    } on DioException catch (error) {
+      throw TaskDetailsException(_messageFor(error, 'удалить метку'));
     }
   }
 

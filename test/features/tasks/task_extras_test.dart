@@ -149,7 +149,9 @@ void main() {
       await tester.runAsync(() => cubit.load('t'));
       await tester.tap(find.text('Открыть'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Изменить метку').first);
+      await tester.tap(find.byTooltip('Действия с меткой').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Изменить метку'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<AppColorPicker>(find.byType(AppColorPicker)).value,
@@ -207,7 +209,7 @@ void main() {
       adapter.failCatalog = false;
       await tester.tap(find.text('Повторить'));
       await tester.pumpAndSettle();
-      expect(find.text('Нет меток. Создайте новую.'), findsNWidgets(2));
+      expect(find.text('Нет меток'), findsNWidgets(2));
       expect(
         tester.getSize(find.byType(TaskExtrasSheet)).height,
         lessThan(450),
@@ -638,8 +640,7 @@ void main() {
       addTearDown(cubit.close);
       await tester.runAsync(() => cubit.load('t'));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light,
+        TaskTestApp(
           home: BlocProvider.value(
             value: cubit,
             child: const TaskDetailsScreen(taskId: 't'),
@@ -728,17 +729,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final button = find.byKey(const Key('task-add-files'));
+      final files = find.byKey(const ValueKey('task-section-Файлы'));
       await tester.scrollUntilVisible(
-        button,
-        400,
-        scrollable: find
-            .descendant(
-              of: find.byType(ListView).first,
-              matching: find.byType(Scrollable),
-            )
-            .first,
+        files,
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
+      await tester.pumpAndSettle();
+      await tester.tap(files);
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('task-add-files'));
+      await tester.ensureVisible(button);
       await tester.ensureVisible(button);
       await tester.pumpAndSettle();
       await tester.tap(button);

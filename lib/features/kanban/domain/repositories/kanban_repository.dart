@@ -70,6 +70,14 @@ abstract interface class KanbanRepository {
   Future<void> deleteColumn(String columnId);
 }
 
+abstract interface class KanbanCardMetadataRepository {
+  Future<ProjectTaskModel> updateCardMetadata(
+    String taskId,
+    Map<String, dynamic> patch,
+  );
+  Future<bool> toggleTaskSubscription(String taskId);
+}
+
 abstract interface class KanbanColumnCopyRepository {
   Future<KanbanColumnModel> copyColumn({
     required String columnId,

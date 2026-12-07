@@ -21,6 +21,8 @@ import '../../data/models/chat_conversation_model.dart';
 import '../../data/models/chat_message_model.dart';
 import '../cubit/chat_cubit.dart';
 import '../../../dashboard/presentation/widgets/dashboard_app_bar.dart';
+import '../../../workspaces/presentation/cubit/workspace_cubit.dart';
+import '../../../workspaces/presentation/cubit/workspace_state.dart';
 
 enum _ChatFolder { all, participants, calls }
 
@@ -63,6 +65,13 @@ class _ChatScreenState extends State<ChatScreen>
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final strings = MessengerListStrings.of(context);
+    final workspaceState = context.watch<WorkspaceCubit?>()?.state;
+    final workspaceNames = <String, String>{
+      if (workspaceState is WorkspaceLoaded &&
+          workspaceState.effectiveSelectedIds.length > 1)
+        for (final workspace in workspaceState.workspaces)
+          workspace.id: workspace.name,
+    };
     return Scaffold(
       backgroundColor: colors.surface,
       appBar: const DashboardAppBar(),
@@ -290,6 +299,9 @@ class _ChatScreenState extends State<ChatScreen>
                                           _Conversation(
                                             item: item,
                                             isChannel: item.isChannel,
+                                            workspaceName:
+                                                workspaceNames[item
+                                                    .workspaceId],
                                             depth: depth,
                                             hasChildren:
                                                 isChannel &&
@@ -369,6 +381,8 @@ class _ChatScreenState extends State<ChatScreen>
                                     return _Conversation(
                                       item: item,
                                       isChannel: true,
+                                      workspaceName:
+                                          workspaceNames[item.workspaceId],
                                       onTap: () => _openConversation(item),
                                       parentTitle:
                                           titles[item.parentId] ??
@@ -611,6 +625,7 @@ class _Conversation extends StatelessWidget {
     required this.isChannel,
     required this.onTap,
     this.parentTitle,
+    this.workspaceName,
     this.parentArchived = false,
     this.depth = 0,
     this.hasChildren = false,
@@ -623,6 +638,7 @@ class _Conversation extends StatelessWidget {
   final bool isChannel;
   final VoidCallback onTap;
   final String? parentTitle;
+  final String? workspaceName;
   final int depth;
   final bool hasChildren, continuesBranch, childrenExpanded;
   final VoidCallback? onToggleChildren;
@@ -665,15 +681,32 @@ class _Conversation extends StatelessWidget {
                   : null,
             )
           : _Avatar(item),
-      title: Text(
-        item.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: GoogleFonts.inter(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: Theme.of(context).colorScheme.onSurface,
-        ),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            item.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.inter(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: colors.onSurface,
+            ),
+          ),
+          if (isChannel && workspaceName != null && workspaceName!.isNotEmpty)
+            Text(
+              workspaceName!,
+              key: ValueKey('channel-workspace-${item.id}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+        ],
       ),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 3),

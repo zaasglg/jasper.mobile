@@ -962,11 +962,44 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
             title,
             'MED',
           ),
-          onMove: (task, position) => context.read<KanbanCubit>().moveTask(
-            task,
-            column.statusMap,
-            position,
-          ),
+          onMove: (task, position) {
+            final cubit = context.read<KanbanCubit>();
+            final visible = state
+                .tasksFor(column, userId: _currentUserId)
+                .where((item) => item.id != task.id && _showsTask(item, state))
+                .toList();
+            final anchor = visible.elementAtOrNull(position);
+            final previous = position > 0
+                ? visible.elementAtOrNull(position - 1)
+                : null;
+            final before = anchor?.isPinnedInKanban == task.isPinnedInKanban;
+            final after = previous?.isPinnedInKanban == task.isPinnedInKanban;
+            if (!before && !after && visible.isNotEmpty) return;
+            final ordered =
+                cubit.state.tasks
+                    .where(
+                      (item) =>
+                          item.id != task.id &&
+                          !item.archived &&
+                          item.status.toUpperCase() ==
+                              column.statusMap.toUpperCase(),
+                    )
+                    .toList()
+                  ..sort((left, right) => left.order.compareTo(right.order));
+            final reference = before ? anchor : previous;
+            final index = reference == null
+                ? ordered.length
+                : ordered.indexWhere((item) => item.id == reference.id);
+            if (index >= 0) {
+              unawaited(
+                cubit.moveTask(
+                  task,
+                  column.statusMap,
+                  index + (after && !before ? 1 : 0),
+                ),
+              );
+            }
+          },
           onDragStart: _startTaskDrag,
           onDragEnd: _endTaskDrag,
           dropActionHover: _dropActionHover,

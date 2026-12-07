@@ -2,12 +2,13 @@ import 'project_cover_picker.dart';
 
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/app_ui_tokens.dart';
+import '../../../../core/widgets/app_composer_surface.dart';
 import '../../domain/entities/project_model.dart';
 import '../../domain/entities/create_project_request.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../../core/theme/app_icon_sizes.dart';
 import 'package:flutter/material.dart';
-import 'package:forui/forui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -41,10 +42,10 @@ Future<void> showCreateProjectFlow(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: AppColors.of(context).canvas,
+    backgroundColor: AppColors.of(context).chatCanvas,
     barrierColor: Colors.black.withValues(alpha: 0.36),
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(AppSpacing.xl)),
     ),
     builder: (_) => BlocProvider<ProjectsCubit>.value(
       value: projectsCubit,
@@ -151,9 +152,36 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    final parent = widget.parent;
     return BlocBuilder<ProjectsCubit, ProjectsState>(
       builder: (context, state) {
         final disabled = state.isCreating;
+        final name = _LabeledTextField(
+          key: const Key('project_name_field'),
+          controller: _nameController,
+          label: parent == null ? 'Название' : 'Название подпроекта',
+          required: true,
+          hint: 'Введите название',
+          enabled: !disabled,
+          textInputAction: TextInputAction.next,
+          validator: _required(tr(context, 'Укажите название')),
+        );
+        final description = _LabeledTextField(
+          key: const Key('project_description_field'),
+          controller: _descriptionController,
+          label: 'Описание · необязательно',
+          enabled: !disabled,
+          minLines: 2,
+          maxLines: 4,
+          textInputAction: TextInputAction.newline,
+        );
+        final cover = ProjectCoverPicker(
+          expandedPresets: true,
+          url: projectCoverPreview(_cover),
+          onChanged: (value) => setState(() => _cover = value),
+          onPicking: (value) => setState(() => _pickingCover = value),
+          enabled: !disabled,
+        );
         return PopScope(
           canPop: !disabled,
           child: AnimatedPadding(
@@ -164,84 +192,97 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.92,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  _SheetHeader(
-                    disabled: disabled,
-                    onClose: _close,
-                    parentName: widget.parent?.name,
-                  ),
-                  Divider(height: 1, color: colors.border),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            _LabeledTextField(
-                              key: const Key('project_name_field'),
-                              controller: _nameController,
-                              label: 'Название',
-                              required: true,
-                              hint: 'Название проекта',
-                              enabled: !disabled,
-                              textInputAction: TextInputAction.next,
-                              validator: _required(
-                                tr(context, 'Укажите название'),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _ProjectSheetHeader(
+                      parentName: parent?.name,
+                      onClose: disabled ? null : _close,
+                    ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.md,
+                          AppSpacing.xs,
+                          AppSpacing.md,
+                          AppSpacing.lg,
+                        ),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              _ProjectFormGroup(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    name,
+                                    const SizedBox(height: AppSpacing.smMd),
+                                    if (parent == null) ...[
+                                      _WorkspaceField(
+                                        workspaces: widget.workspaces,
+                                        selected: _workspace,
+                                        enabled: !disabled,
+                                        onChanged: (workspace) {
+                                          if (workspace == null) return;
+                                          setState(
+                                            () => _workspace = workspace,
+                                          );
+                                        },
+                                      ),
+                                      const SizedBox(height: AppSpacing.smMd),
+                                    ],
+                                    description,
+                                  ],
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 16),
-                            if (widget.parent == null) ...[
-                              _WorkspaceField(
-                                workspaces: widget.workspaces,
-                                selected: _workspace,
-                                enabled: !disabled,
-                                onChanged: (workspace) {
-                                  if (workspace == null) return;
-                                  setState(() => _workspace = workspace);
-                                },
+                              const SizedBox(height: AppSpacing.smMd),
+                              _ProjectFormGroup(child: cover),
+                              if (state.creationError case final error?) ...[
+                                const SizedBox(height: AppSpacing.md),
+                                _ErrorBanner(message: error),
+                              ],
+                              const SizedBox(height: AppSpacing.mdLg),
+                              FilledButton(
+                                key: const Key('submit_project_button'),
+                                onPressed: disabled || _pickingCover
+                                    ? null
+                                    : _submit,
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(
+                                    AppSpacing.touchTarget,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.md,
+                                    vertical: AppSpacing.smMd,
+                                  ),
+                                  backgroundColor: colors.accent,
+                                  foregroundColor: colors.onAccent,
+                                  shape: const StadiumBorder(),
+                                ),
+                                child: Text(
+                                  tr(
+                                    context,
+                                    disabled
+                                        ? 'Создание…'
+                                        : parent == null
+                                        ? 'Создать проект'
+                                        : 'Создать подпроект',
+                                  ),
+                                ),
                               ),
-                              const SizedBox(height: 16),
                             ],
-                            _LabeledTextField(
-                              key: const Key('project_description_field'),
-                              controller: _descriptionController,
-                              label: 'Описание',
-                              hint: 'Краткое описание проекта...',
-                              enabled: !disabled,
-                              minLines: 3,
-                              maxLines: 4,
-                              textInputAction: TextInputAction.newline,
-                            ),
-                            const SizedBox(height: 16),
-                            ProjectCoverPicker(
-                              url: projectCoverPreview(_cover),
-                              onChanged: (value) =>
-                                  setState(() => _cover = value),
-                              onPicking: (value) =>
-                                  setState(() => _pickingCover = value),
-                              enabled: !disabled,
-                            ),
-                            if (state.creationError
-                                case final error?) ...<Widget>[
-                              const SizedBox(height: 16),
-                              _ErrorBanner(message: error),
-                            ],
-                            const SizedBox(height: 20),
-                            _FooterActions(
-                              isCreating: disabled,
-                              onCancel: _close,
-                              onSubmit: _pickingCover ? null : _submit,
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -255,82 +296,88 @@ class _CreateProjectSheetState extends State<CreateProjectSheet> {
   }
 }
 
-class _SheetHeader extends StatelessWidget {
-  const _SheetHeader({
-    required this.disabled,
-    required this.onClose,
-    this.parentName,
-  });
+class _ProjectSheetHeader extends StatelessWidget {
+  const _ProjectSheetHeader({required this.parentName, required this.onClose});
 
   final String? parentName;
-
-  final bool disabled;
-  final VoidCallback onClose;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
+    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.mdLg,
+        AppSpacing.mdLg,
+        AppSpacing.md,
+        AppSpacing.md,
+      ),
       child: Row(
-        children: <Widget>[
-          Container(
-            width: 42,
-            height: 42,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: colors.outgoingMessage,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(
-              LucideIcons.folder,
-              size: AppIconSizes.standard,
-              color: colors.accent,
-            ),
-          ),
-          const SizedBox(width: 14),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  tr(
-                    context,
-                    parentName == null ? 'Новый проект' : 'Новый подпроект',
-                  ),
-                  style: GoogleFonts.inter(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: colors.ink,
+                Semantics(
+                  header: true,
+                  child: Text(
+                    tr(
+                      context,
+                      parentName == null ? 'Новый проект' : 'Новый подпроект',
+                    ),
+                    style: AppTypography.pageTitle(context),
                   ),
                 ),
-                if (parentName != null)
+                if (parentName != null) ...[
+                  const SizedBox(height: AppSpacing.xs),
                   Text(
                     tr(context, 'Родительский проект: {p0}', {
                       'p0': parentName!,
                     }),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(fontSize: 13, color: colors.muted),
+                    style: AppTypography.body(
+                      context,
+                    )?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                   ),
+                ],
               ],
             ),
           ),
-          IconButton.outlined(
-            tooltip: tr(context, 'Закрыть'),
-            onPressed: disabled ? null : onClose,
-            style: IconButton.styleFrom(
-              minimumSize: const Size.square(44),
-              side: BorderSide(color: colors.border),
-              foregroundColor: colors.ink,
-              disabledForegroundColor: colors.muted,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(11),
+          const SizedBox(width: AppSpacing.smMd),
+          AppComposerSurface(
+            circular: true,
+            child: IconButton(
+              tooltip: tr(context, 'Закрыть'),
+              onPressed: onClose,
+              constraints: const BoxConstraints.tightFor(
+                width: AppSpacing.touchTarget,
+                height: AppSpacing.touchTarget,
               ),
+              icon: const Icon(LucideIcons.x, size: AppIconSizes.standard),
             ),
-            icon: const Icon(LucideIcons.x, size: AppIconSizes.standard),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ProjectFormGroup extends StatelessWidget {
+  const _ProjectFormGroup({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Material(
+      color: colors.dark ? colors.quietSurface : colors.canvas,
+      borderRadius: BorderRadius.circular(AppSpacing.lg),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: child,
       ),
     );
   }
@@ -341,7 +388,7 @@ class _LabeledTextField extends StatelessWidget {
     super.key,
     required this.controller,
     required this.label,
-    required this.hint,
+    this.hint,
     required this.enabled,
     this.required = false,
     this.validator,
@@ -352,7 +399,7 @@ class _LabeledTextField extends StatelessWidget {
 
   final TextEditingController controller;
   final String label;
-  final String hint;
+  final String? hint;
   final bool enabled;
   final bool required;
   final String? Function(String?)? validator;
@@ -362,21 +409,29 @@ class _LabeledTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
+    final fieldLabel = tr(context, label);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        _FieldLabel(label: label, required: required),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _FieldLabel(label: fieldLabel, required: required),
         const SizedBox(height: 7),
-        TextFormField(
-          controller: controller,
-          enabled: enabled,
-          minLines: minLines,
-          maxLines: maxLines,
-          textInputAction: textInputAction,
-          validator: validator,
-          style: GoogleFonts.inter(fontSize: 15, color: colors.ink),
-          decoration: _inputDecoration(context, hint: hint),
+        AppComposerSurface(
+          child: Semantics(
+            label: fieldLabel,
+            child: TextFormField(
+              controller: controller,
+              enabled: enabled,
+              minLines: minLines,
+              maxLines: maxLines,
+              textInputAction: textInputAction,
+              validator: validator,
+              style: AppTypography.body(context),
+              decoration: _composerDecoration(
+                context,
+                hint: trn(context, hint),
+              ),
+            ),
+          ),
         ),
       ],
     );
@@ -438,30 +493,35 @@ class _WorkspaceField extends StatelessWidget {
       children: <Widget>[
         _FieldLabel(label: tr(context, 'workspace')),
         const SizedBox(height: 7),
-        DropdownButtonFormField<WorkspaceModel>(
-          key: const Key('project_workspace_dropdown'),
-          initialValue: selected,
-          isExpanded: true,
-          icon: const Icon(
-            LucideIcons.chevronDown,
-            size: AppIconSizes.standard,
+        AppComposerSurface(
+          child: Semantics(
+            label: tr(context, 'workspace'),
+            child: DropdownButtonFormField<WorkspaceModel>(
+              key: const Key('project_workspace_dropdown'),
+              initialValue: selected,
+              isExpanded: true,
+              icon: const Icon(
+                LucideIcons.chevronDown,
+                size: AppIconSizes.standard,
+              ),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              dropdownColor: colors.quietSurface,
+              style: AppTypography.body(context)?.copyWith(color: colors.ink),
+              decoration: _composerDecoration(context),
+              onChanged: enabled ? onChanged : null,
+              selectedItemBuilder: (context) => items
+                  .map((workspace) => _WorkspaceOption(workspace: workspace))
+                  .toList(growable: false),
+              items: items
+                  .map(
+                    (workspace) => DropdownMenuItem<WorkspaceModel>(
+                      value: workspace,
+                      child: _WorkspaceOption(workspace: workspace),
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
           ),
-          borderRadius: BorderRadius.circular(12),
-          dropdownColor: colors.quietSurface,
-          style: GoogleFonts.inter(fontSize: 15, color: colors.ink),
-          decoration: _inputDecoration(context),
-          onChanged: enabled ? onChanged : null,
-          selectedItemBuilder: (context) => items
-              .map((workspace) => _WorkspaceOption(workspace: workspace))
-              .toList(growable: false),
-          items: items
-              .map(
-                (workspace) => DropdownMenuItem<WorkspaceModel>(
-                  value: workspace,
-                  child: _WorkspaceOption(workspace: workspace),
-                ),
-              )
-              .toList(growable: false),
         ),
       ],
     );
@@ -545,132 +605,27 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
-class _FooterActions extends StatelessWidget {
-  const _FooterActions({
-    required this.isCreating,
-    required this.onCancel,
-    required this.onSubmit,
-  });
-
-  final bool isCreating;
-  final VoidCallback onCancel;
-  final VoidCallback? onSubmit;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    final base = Theme.of(context).brightness == Brightness.dark
-        ? FTheme.neutral.dark.touch
-        : FTheme.neutral.light.touch;
-    return FTheme(
-      data: FThemeData(
-        touch: true,
-        colors: base.colors.copyWith(
-          primary: colors.accent,
-          primaryForeground: colors.onAccent,
-        ),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final narrow =
-              constraints.maxWidth < 300 ||
-              MediaQuery.textScalerOf(context).scale(1) > 1.3;
-          final cancel = SizedBox(
-            height: 48,
-            width: double.infinity,
-            child: FButton(
-              key: const Key('cancel_project_button'),
-              variant: FButtonVariant.outline,
-              onPress: isCreating ? null : onCancel,
-              child: Flexible(
-                child: Text(
-                  tr(context, 'Отмена'),
-                  style: GoogleFonts.inter(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          );
-          final submit = SizedBox(
-            height: 48,
-            width: double.infinity,
-            child: FButton(
-              key: const Key('submit_project_button'),
-              onPress: isCreating ? null : onSubmit,
-              child: isCreating
-                  ? SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.onAccent,
-                      ),
-                    )
-                  : Flexible(
-                      child: Text(
-                        tr(context, 'Создать проект'),
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-            ),
-          );
-
-          if (narrow) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                SizedBox(width: double.infinity, child: submit),
-                const SizedBox(height: 10),
-                SizedBox(width: double.infinity, child: cancel),
-              ],
-            );
-          }
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: <Widget>[
-              Expanded(flex: 2, child: cancel),
-              const SizedBox(width: 12),
-              Expanded(flex: 3, child: submit),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-InputDecoration _inputDecoration(BuildContext context, {String? hint}) {
+InputDecoration _composerDecoration(BuildContext context, {String? hint}) {
   final colors = AppColors.of(context);
-  OutlineInputBorder border(Color color, [double width = 1]) {
-    return OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
-      borderSide: BorderSide(color: color, width: width),
-    );
-  }
-
+  const border = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(22)),
+    borderSide: BorderSide.none,
+  );
+  final errorBorder = border.copyWith(
+    borderSide: BorderSide(color: colors.error),
+  );
   return InputDecoration(
     hintText: hint,
-    counterText: '',
-    hintStyle: GoogleFonts.inter(color: colors.muted),
-    filled: true,
-    fillColor: colors.subtleSurface,
+    filled: false,
     isDense: true,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
-    border: border(Colors.transparent),
-    enabledBorder: border(Colors.transparent),
-    disabledBorder: border(Colors.transparent),
-    focusedBorder: border(colors.accent),
-    errorBorder: border(colors.error),
-    focusedErrorBorder: border(colors.error),
-    errorStyle: GoogleFonts.inter(fontSize: 11, color: colors.error),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    constraints: const BoxConstraints(minHeight: 44),
+    border: border,
+    enabledBorder: border,
+    disabledBorder: border,
+    focusedBorder: border,
+    errorBorder: errorBorder,
+    focusedErrorBorder: errorBorder,
   );
 }
 

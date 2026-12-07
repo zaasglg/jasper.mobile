@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/theme/app_theme.dart';
 import 'package:jospar/core/localization/app_translations.dart';
@@ -78,6 +80,7 @@ class StorageFileScreen extends StatefulWidget {
 class _StorageFileScreenState extends State<StorageFileScreen> {
   final _token = CancelToken();
   late Future<Uint8List> _bytes;
+  Future<Uint8List?>? _convertedPdf;
   bool _busy = false;
   StorageRepository get repository => sl<StorageRepository>();
   @override
@@ -88,7 +91,75 @@ class _StorageFileScreenState extends State<StorageFileScreen> {
 
   void _load() {
     _bytes = repository.bytes(widget.scope, widget.item, cancelToken: _token);
+    _convertedPdf = null;
   }
+
+  String? get _wordMime => switch (widget.item.name
+      .split('.')
+      .last
+      .toLowerCase()) {
+    'doc' => 'application/msword',
+    'docx' =>
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'odt' => 'application/vnd.oasis.opendocument.text',
+    _ => null,
+  };
+
+  bool get _isText =>
+      widget.item.mimeType.startsWith('text/') ||
+      RegExp(
+        r'\.(txt|md|csv|json|xml|log|ya?ml|ini)$',
+        caseSensitive: false,
+      ).hasMatch(widget.item.name);
+
+  Future<Uint8List?> _convertWord(Uint8List bytes, String mime) async {
+    final response = await sl<Dio>().post<Uint8List>(
+      'convert/pdf',
+      data: FormData.fromMap({
+        'file': MultipartFile.fromBytes(
+          bytes,
+          filename: storageSafeName(widget.item.name),
+          contentType: DioMediaType.parse(mime),
+        ),
+      }),
+      options: Options(
+        responseType: ResponseType.bytes,
+        receiveTimeout: const Duration(seconds: 60),
+      ),
+      cancelToken: _token,
+    );
+    return response.data;
+  }
+
+  Widget _wordPreview(
+    Uint8List bytes,
+    String mime,
+  ) => FutureBuilder<Uint8List?>(
+    future: _convertedPdf ??= _convertWord(bytes, mime),
+    builder: (context, snapshot) {
+      final pdf = snapshot.data;
+      if (pdf != null && pdf.isNotEmpty) {
+        return _PdfPreview(bytes: pdf, onOpenExternally: () => _open(bytes));
+      }
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+      }
+      return Center(
+        child: TextButton(
+          onPressed: _busy ? null : () => _open(bytes),
+          child: Text(tr(context, 'Открыть другим приложением')),
+        ),
+      );
+    },
+  );
+
+  Widget _textPreview(Uint8List bytes) => SingleChildScrollView(
+    padding: const EdgeInsets.all(16),
+    child: SelectableText(
+      utf8.decode(bytes.take(128 * 1024).toList(), allowMalformed: true),
+      style: const TextStyle(fontFamily: 'monospace'),
+    ),
+  );
 
   @override
   void dispose() {
@@ -197,12 +268,29 @@ class _StorageFileScreenState extends State<StorageFileScreen> {
                         minScale: .5,
                         maxScale: 5,
                         child: Center(
-                          child: Image.memory(
-                            bytes,
-                            errorBuilder: (_, _, _) => Text(
-                              tr(context, 'Не удалось отобразить изображение'),
-                            ),
-                          ),
+                          child:
+                              widget.item.mimeType == 'image/svg+xml' ||
+                                  widget.item.name.toLowerCase().endsWith(
+                                    '.svg',
+                                  )
+                              ? SvgPicture.memory(
+                                  bytes,
+                                  errorBuilder: (_, _, _) => Text(
+                                    tr(
+                                      context,
+                                      'Не удалось отобразить изображение',
+                                    ),
+                                  ),
+                                )
+                              : Image.memory(
+                                  bytes,
+                                  errorBuilder: (_, _, _) => Text(
+                                    tr(
+                                      context,
+                                      'Не удалось отобразить изображение',
+                                    ),
+                                  ),
+                                ),
                         ),
                       )
                     : widget.item.kind == StorageFileKind.pdf
@@ -210,6 +298,10 @@ class _StorageFileScreenState extends State<StorageFileScreen> {
                         bytes: bytes,
                         onOpenExternally: () => _open(bytes),
                       )
+                    : _wordMime != null
+                    ? _wordPreview(bytes, _wordMime!)
+                    : _isText
+                    ? _textPreview(bytes)
                     : Center(
                         child: Padding(
                           padding: const EdgeInsets.all(24),

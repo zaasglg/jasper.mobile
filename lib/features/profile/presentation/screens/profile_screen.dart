@@ -66,18 +66,28 @@ class _ProfileView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppSettingsGroup.pageColor(context),
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(
-            height: 1,
-            color: Theme.of(context).brightness == Brightness.dark
-                ? AppColors.of(context).border
-                : const Color(0xFFE5E7EB),
+        backgroundColor: Colors.transparent,
+        flexibleSpace: ClipRect(
+          child: BackdropFilter(
+            enabled:
+                !MediaQuery.highContrastOf(context) &&
+                !MediaQuery.accessibleNavigationOf(context),
+            filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: ColoredBox(
+              color: AppSettingsGroup.pageColor(context).withValues(
+                alpha:
+                    MediaQuery.highContrastOf(context) ||
+                        MediaQuery.accessibleNavigationOf(context)
+                    ? 1
+                    : 0.82,
+              ),
+            ),
           ),
         ),
-        backgroundColor: AppSettingsGroup.pageColor(context),
         elevation: 0,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
         leading: AppBackButton(
@@ -217,17 +227,25 @@ class _ProfileContentState extends State<_ProfileContent> {
   Widget build(BuildContext context) {
     final user = widget.profile.profile;
     final busy = _isPicking || widget.profile.isSavingPhoto;
-    final displayName = user.name.isNotEmpty ? user.name : 'Пользователь';
+    final displayName = user.name.isNotEmpty
+        ? user.name
+        : tr(context, 'Пользователь');
     final isKazakh = Localizations.localeOf(context).languageCode == 'kk';
 
     return RefreshIndicator(
       color: AppColors.accent,
       onRefresh: context.read<ProfileCubit>().load,
+      edgeOffset: MediaQuery.paddingOf(context).top,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              MediaQuery.paddingOf(context).top + 20,
+              16,
+              MediaQuery.viewPaddingOf(context).bottom + 28,
+            ),
             sliver: SliverList.list(
               children: [
                 _buildHeroCard(
@@ -239,19 +257,24 @@ class _ProfileContentState extends State<_ProfileContent> {
                 _buildSectionTitle(tr(context, 'Учётная запись')),
 
                 AppSettingsGroup(
-                  dividerInset: 58,
+                  dividerInset: 64,
+                  radius: 24,
                   children: [
                     _buildProfileItem(
                       icon: LucideIcons.user,
 
-                      label: 'Имя',
-                      value: user.name.isNotEmpty ? user.name : 'Не указано',
+                      label: tr(context, 'Имя'),
+                      value: user.name.isNotEmpty
+                          ? user.name
+                          : tr(context, 'Не указано'),
                     ),
                     _buildProfileItem(
                       icon: LucideIcons.mail,
 
-                      label: 'Электронная почта',
-                      value: user.email.isNotEmpty ? user.email : 'Не указана',
+                      label: tr(context, 'Электронная почта'),
+                      value: user.email.isNotEmpty
+                          ? user.email
+                          : tr(context, 'Не указана'),
                       trailing: user.email.isEmpty
                           ? null
                           : IconButton(
@@ -268,7 +291,7 @@ class _ProfileContentState extends State<_ProfileContent> {
                     _buildProfileItem(
                       icon: LucideIcons.shieldCheck,
 
-                      label: 'Роль в системе',
+                      label: tr(context, 'Роль в системе'),
                       value: tr(context, user.roleLabel),
                     ),
                   ],
@@ -297,7 +320,7 @@ class _ProfileContentState extends State<_ProfileContent> {
 
                 Material(
                   color: AppSettingsGroup.surfaceColor(context),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(24),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     key: const Key('profile_qr_login_button'),
@@ -334,94 +357,74 @@ class _ProfileContentState extends State<_ProfileContent> {
     required String? avatarUrl,
     required bool busy,
   }) {
+    final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      child: Column(
         children: [
-          SizedBox(
-            width: 76,
-            height: 76,
+          SizedBox.square(
+            dimension: 108,
             child: Stack(
-              clipBehavior: Clip.none,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? AppColors.of(context).border
-                          : const Color(0xFFE5E7EB),
-                      width: 2,
+                Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: colors.outlineVariant),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: ProfileAvatar(size: 96, avatarUrl: avatarUrl),
                     ),
                   ),
-                  child: ProfileAvatar(size: 68, avatarUrl: avatarUrl),
                 ),
-                Positioned(
-                  right: 0,
+                PositionedDirectional(
+                  end: 0,
                   bottom: 0,
-                  child: Tooltip(
-                    message: avatarUrl == null
-                        ? tr(context, 'Добавить фото')
-                        : tr(context, 'Изменить фото'),
-                    child: Material(
-                      color: const Color(0xFF5B4FE9),
-                      shape: const CircleBorder(
-                        side: BorderSide(color: Colors.white, width: 2),
+                  child: Material(
+                    color: colors.primary,
+                    shape: CircleBorder(
+                      side: BorderSide(
+                        color: AppSettingsGroup.pageColor(context),
+                        width: 3,
                       ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: const Key('profile_change_photo_button'),
-                        onTap: busy ? null : _pickPhoto,
-                        child: SizedBox(
-                          width: 36,
-                          height: 36,
-                          child: Center(
-                            child: busy
-                                ? const SizedBox.square(
-                                    dimension: 13,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Icon(
-                                    LucideIcons.camera,
-                                    size: 14,
-                                    color: Colors.white,
-                                  ),
-                          ),
-                        ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: IconButton(
+                      key: const Key('profile_change_photo_button'),
+                      tooltip: avatarUrl == null
+                          ? tr(context, 'Добавить фото')
+                          : tr(context, 'Изменить фото'),
+                      onPressed: busy ? null : _pickPhoto,
+                      style: IconButton.styleFrom(
+                        foregroundColor: colors.onPrimary,
+                        fixedSize: const Size.square(48),
                       ),
+                      icon: busy
+                          ? SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colors.onPrimary,
+                              ),
+                            )
+                          : const Icon(LucideIcons.camera, size: 18),
                     ),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.of(context).ink,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+          const SizedBox(height: 12),
+          Text(
+            displayName,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              height: 1.15,
+              letterSpacing: -0.8,
+              color: AppColors.of(context).ink,
             ),
           ),
         ],
@@ -435,8 +438,8 @@ class _ProfileContentState extends State<_ProfileContent> {
       child: Text(
         title,
         style: GoogleFonts.inter(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
           color: _mutedText,
         ),
       ),
@@ -453,15 +456,29 @@ class _ProfileContentState extends State<_ProfileContent> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: _mutedText),
-          const SizedBox(width: 16),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              icon,
+              size: 18,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   label,
-                  style: GoogleFonts.inter(fontSize: 11, color: _mutedText),
+                  style: GoogleFonts.inter(fontSize: 12, color: _mutedText),
                 ),
                 const SizedBox(height: 1),
                 Text(
@@ -469,7 +486,7 @@ class _ProfileContentState extends State<_ProfileContent> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
-                    fontSize: 14,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: AppColors.of(context).ink,
                   ),
@@ -492,8 +509,22 @@ class _ProfileContentState extends State<_ProfileContent> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: _mutedText),
-          const SizedBox(width: 16),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              icon,
+              size: 18,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -501,7 +532,7 @@ class _ProfileContentState extends State<_ProfileContent> {
                 Text(
                   title,
                   style: GoogleFonts.inter(
-                    fontSize: 14,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: AppColors.of(context).ink,
                   ),
@@ -553,7 +584,7 @@ class _ProfileContentState extends State<_ProfileContent> {
               backgroundColor: AppSettingsGroup.surfaceColor(context),
               side: BorderSide.none,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(24),
               ),
               textStyle: GoogleFonts.inter(
                 fontSize: 14,

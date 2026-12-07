@@ -10,7 +10,12 @@ import 'package:jospar/features/kanban/domain/entities/project_task_filters.dart
 import 'package:jospar/features/kanban/domain/repositories/kanban_repository.dart';
 import 'package:jospar/features/kanban/presentation/cubit/kanban_cubit.dart';
 import 'package:jospar/features/kanban/presentation/cubit/kanban_state.dart';
+import 'package:jospar/features/profile/domain/repositories/profile_repository.dart';
+import 'package:jospar/features/tasks/data/models/task_detail_model.dart';
 import 'package:jospar/features/tasks/domain/entities/kanban_column_model.dart';
+import 'package:jospar/features/tasks/domain/entities/task_label_model.dart';
+import 'package:jospar/features/tasks/domain/repositories/task_details_repository.dart';
+import 'package:jospar/features/tasks/presentation/cubit/task_details_cubit.dart';
 
 void main() {
   const todo = KanbanColumnModel(
@@ -24,6 +29,106 @@ void main() {
     id: 'task',
     projectId: 'project',
     status: 'TODO',
+  );
+
+  test(
+    'task details sync confirmed edits to the newly created column card',
+    () async {
+      final repository = _TaskDetailsSyncRepository();
+      final board = KanbanCubit(repository);
+      final details = TaskDetailsCubit(repository, _TitleSyncProfile());
+      addTearDown(board.close);
+      addTearDown(details.close);
+
+      await board.load('project');
+      expect(await board.createTask('TODO', 'Задача 1', 'MEDIUM'), isTrue);
+      final created = board.state.tasksFor(todo).single;
+      await details.load(created.id, initialTask: created);
+
+      const updatedTitle = 'Задача 1 — дополнение';
+      expect(await details.updateTitle(updatedTitle), isTrue);
+      expect(details.state.task?.title, updatedTitle);
+      expect(board.state.tasksFor(todo).single.title, updatedTitle);
+
+      final start = DateTime.utc(2026, 12, 8);
+      final end = DateTime.utc(2026, 12, 10);
+      expect(await details.updateDates(start, end), isTrue);
+      expect(board.state.tasksFor(todo).single.start, start);
+      expect(board.state.tasksFor(todo).single.end, end);
+
+      final loadsBeforeInvalidEdit = repository.boardLoads;
+      expect(await details.updateDates(end, start), isFalse);
+      expect(repository.boardLoads, loadsBeforeInvalidEdit);
+      expect(board.state.tasksFor(todo).single.end, end);
+
+      const label = TaskLabelModel(id: 'label-1', text: 'Срочно');
+      final loadsBeforeLabelSave = repository.boardLoads;
+      expect(
+        await details.saveScopedLabels(
+          [label],
+          personal: false,
+          catalog: [label],
+        ),
+        isTrue,
+      );
+      expect(board.state.tasksFor(todo).single.labels, [label]);
+      expect(repository.boardLoads, loadsBeforeLabelSave + 1);
+
+      final done = board.state.columns.singleWhere(
+        (column) => column.id == 'done',
+      );
+      await details.updateStatus('DONE');
+      await Future<void>.delayed(Duration.zero);
+      expect(board.state.tasksFor(todo), isEmpty);
+      expect(board.state.tasksFor(done).single.id, created.id);
+    },
+  );
+
+  test('metadata updates confirm dates and preserve state on denial', () async {
+    final repository = _MetadataRepository();
+    final cubit = KanbanCubit(repository);
+    addTearDown(cubit.close);
+    await cubit.load('project');
+    final start = DateTime.utc(2026, 12, 8, 9);
+    final end = DateTime.utc(2026, 12, 9, 9);
+    expect(await cubit.updateTaskDates(task, start, end), isTrue);
+    expect(repository.patch, {
+      'start': start.toIso8601String(),
+      'end': end.toIso8601String(),
+    });
+    final confirmed = cubit.state.tasks.single;
+    expect(confirmed.end, end);
+    repository.deny = true;
+    expect(await cubit.updateTaskDates(confirmed, start, null), isFalse);
+    expect(cubit.state.tasks.single, confirmed);
+    expect(cubit.state.movingTaskIds, isEmpty);
+  });
+
+  test(
+    'pin updates only the board field and is reflected in card ordering',
+    () async {
+      final repository = _MetadataRepository();
+      final cubit = KanbanCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.load('project');
+      expect(await cubit.toggleTaskPin(task), isTrue);
+      expect(repository.patch, {
+        'detail': {'__boardSummary': true, 'columnPinned': true},
+      });
+      final pinned = cubit.state.tasks.single;
+      final state = cubit.state.copyWith(
+        tasks: [
+          const ProjectTaskModel(
+            id: 'earlier',
+            projectId: 'project',
+            status: 'TODO',
+          ),
+          pinned,
+        ],
+      );
+      expect(state.tasksFor(todo).first.id, pinned.id);
+      expect(await cubit.toggleTaskSubscription(pinned), isTrue);
+    },
   );
 
   test(
@@ -398,6 +503,92 @@ class _Repository implements KanbanRepository {
   }) => throw UnimplementedError();
 }
 
+class _TaskDetailsSyncRepository extends _Repository
+    implements
+        TaskDetailsRepository,
+        TaskTitleRepository,
+        TaskDatesRepository,
+        TaskExtrasRepository,
+        TaskStatusRepository {
+  ProjectTaskModel? _task;
+  var _detail = const TaskDetailModel();
+  int boardLoads = 0;
+
+  @override
+  Future<KanbanBoardData> loadBoard(
+    String projectId, {
+    String? search,
+    int take = 100,
+    int skip = 0,
+  }) async {
+    boardLoads++;
+    final board = await super.loadBoard(projectId);
+    return KanbanBoardData(columns: board.columns, tasks: [?_task]);
+  }
+
+  @override
+  Future<ProjectTaskModel> createTask({
+    required String projectId,
+    required String title,
+    required String status,
+    required String priority,
+    List<String> epicIds = const [],
+  }) async => _task = ProjectTaskModel(
+    id: 'new-task',
+    projectId: projectId,
+    title: title,
+    status: status,
+  );
+
+  @override
+  Future<TaskDetailsPayload> getTask(String taskId) async =>
+      TaskDetailsPayload(task: _task!, detail: _detail);
+
+  @override
+  Future<TaskDetailsPayload> updateTitle(String taskId, String title) async {
+    _task = _task!.copyWith(title: title);
+    return getTask(taskId);
+  }
+
+  @override
+  Future<TaskDetailsPayload> updateDates(
+    String taskId,
+    DateTime? start,
+    DateTime? end,
+  ) async {
+    _task = _task!.copyWith(start: start, end: end);
+    return getTask(taskId);
+  }
+
+  @override
+  Future<TaskDetailsPayload> updateDetail(
+    String taskId,
+    TaskDetailModel detail,
+  ) async {
+    _detail = detail;
+    _task = _task!.copyWith(labels: detail.labels);
+    return getTask(taskId);
+  }
+
+  @override
+  Future<TaskDetailsPayload> updateStatus(String taskId, String status) async {
+    _task = _task!.copyWith(status: status);
+    return getTask(taskId);
+  }
+
+  @override
+  Future<List<KanbanColumnModel>> getColumns(String projectId) async =>
+      (await super.loadBoard(projectId)).columns;
+
+  @override
+  Future<List<TaskHistoryEntryModel>> getHistory(String taskId) async => [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _TitleSyncProfile extends Fake implements ProfileRepository {}
+
 class _RaceRepository extends _Repository {
   Completer<KanbanBoardData>? nextLoad;
   final translation = Completer<TaskTranslation>();
@@ -454,4 +645,34 @@ class _RaceRepository extends _Repository {
     await gate.future;
     statuses[taskId] = status;
   }
+}
+
+class _MetadataRepository extends _Repository
+    implements KanbanCardMetadataRepository {
+  Map<String, dynamic>? patch;
+  bool deny = false;
+
+  @override
+  Future<ProjectTaskModel> updateCardMetadata(
+    String taskId,
+    Map<String, dynamic> patch,
+  ) async {
+    this.patch = patch;
+    if (deny) throw const KanbanException('Access denied', statusCode: 403);
+    final detail = patch['detail'] as Map<String, dynamic>?;
+    return ProjectTaskModel(
+      id: taskId,
+      projectId: 'project',
+      status: 'TODO',
+      order: 2,
+      start: DateTime.tryParse(patch['start'] as String? ?? ''),
+      end: DateTime.tryParse(patch['end'] as String? ?? ''),
+      detail: detail == null
+          ? null
+          : ProjectTaskDetailSnapshot(unknownDetailFields: detail),
+    );
+  }
+
+  @override
+  Future<bool> toggleTaskSubscription(String taskId) async => true;
 }

@@ -1,4 +1,4 @@
-import '../../../../core/widgets/app_dialog.dart';
+import '../widgets/contact_block_confirmation.dart';
 import '../../data/services/chat_gallery_picker.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/widgets/app_action_menu.dart';
@@ -204,19 +204,7 @@ class _ConversationScreenState extends State<ConversationScreen>
   Future<void> _toggleContactBlock() async {
     final status = _refreshCubit.state.contactBlock;
     if (status == null) return;
-    if (!status.blockedByMe &&
-        !await showAppConfirmation(
-          context,
-          tr(context, 'Заблокировать контакт?'),
-          tr(
-            context,
-            'Личные сообщения и звонки станут недоступны для вас обоих. В общих каналах вы сможете общаться как раньше.',
-          ),
-          confirmLabel: 'Заблокировать контакт',
-          destructive: true,
-        )) {
-      return;
-    }
+    if (!status.blockedByMe && !await confirmContactBlock(context)) return;
     if (!mounted) return;
     final updated = await _refreshCubit.setContactBlock(!status.blockedByMe);
     if (!updated && mounted) {
@@ -816,28 +804,29 @@ class _ConversationScreenState extends State<ConversationScreen>
   }
 
   Future<void> _recordVideo() async {
-    FocusManager.instance.primaryFocus?.unfocus();
+    if (!_refreshCubit.canWrite) return;
+    _composerFocus.unfocus();
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => Dialog.fullscreen(
-        child: VideoNoteCapture(
-          onSend: (path, seconds) async {
-            final file = File(path);
-            if (await file.length() > ChatMediaPayload.maxFileBytes) {
-              throw const FormatException('Видеозаметка слишком большая.');
-            }
-            final bytes = await file.readAsBytes();
-            final url = ChatMediaPayload.dataUrl(
-              'video.mp4',
-              bytes,
-              mimeType: 'video/mp4',
-            );
-            return _sendMedia('📹 видео $secondsс', url, seconds: seconds);
-          },
-        ),
+        child: VideoNoteCapture(quickTap: true, onSend: _sendVideo),
       ),
     );
+  }
+
+  Future<bool> _sendVideo(String path, int seconds) async {
+    final file = File(path);
+    if (await file.length() > ChatMediaPayload.maxFileBytes) {
+      throw const FormatException('Видеозаметка слишком большая.');
+    }
+    final bytes = await file.readAsBytes();
+    final url = ChatMediaPayload.dataUrl(
+      'video.mp4',
+      bytes,
+      mimeType: 'video/mp4',
+    );
+    return _sendMedia('📹 видео $secondsс', url, seconds: seconds);
   }
 
   Future<bool> _sendVoice(String path, int seconds) async {
@@ -2184,10 +2173,10 @@ class _Composer extends StatelessWidget {
     required this.onGallery,
     required this.onVideo,
     this.channelName,
-    this.focusNode,
+    required this.focusNode,
   });
   final TextEditingController controller;
-  final FocusNode? focusNode;
+  final FocusNode focusNode;
   final bool hasText;
   final bool isSending;
   final ValueChanged<String> onChanged;

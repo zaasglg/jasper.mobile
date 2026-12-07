@@ -214,7 +214,9 @@ Future<void> initServiceLocator() async {
   sl.registerLazySingleton<ChannelPhotoPicker>(
     () => GalleryChannelPhotoPicker(),
   );
-  sl.registerFactory<ChatCubit>(() => ChatCubit(sl()));
+  sl.registerFactory<ChatCubit>(
+    () => ChatCubit(sl(), workspaceSelection: sl(), openWorkspaceChat: sl()),
+  );
 
   // Profile
   sl.registerLazySingleton<ProfileRepository>(

@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import '../../data/chat_list_changes.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/storage/workspace_selection_storage.dart';
 import '../../data/models/chat_conversation_model.dart';
 import '../../domain/repositories/chat_repository.dart';
 
@@ -45,7 +46,16 @@ class ChatFailure extends ChatState {
 }
 
 class ChatCubit extends Cubit<ChatState> {
-  ChatCubit(this._repository) : super(const ChatLoading()) {
+  ChatCubit(
+    this._repository, {
+    WorkspaceSelectionStorage? workspaceSelection,
+    OpenWorkspaceChat? openWorkspaceChat,
+  }) : _openWorkspaceChat = openWorkspaceChat,
+       super(const ChatLoading()) {
+    _workspaceSubscription = workspaceSelection?.selectionChanges.listen((_) {
+      invalidate();
+      unawaited(load());
+    });
     chatListChanges.addListener(_changed);
     channelArchiveChanges.addListener(_changed);
     final images = _repository;
@@ -73,6 +83,7 @@ class ChatCubit extends Cubit<ChatState> {
     }
   }
   StreamSubscription<ChannelImageUpdate>? _imageSubscription;
+  StreamSubscription<void>? _workspaceSubscription;
   Timer? _timer;
   bool _active = false, _loading = false, _pending = false;
   int _revision = 0;
@@ -103,6 +114,7 @@ class ChatCubit extends Cubit<ChatState> {
   Future<void> close() {
     _timer?.cancel();
     _imageSubscription?.cancel();
+    _workspaceSubscription?.cancel();
     chatListChanges.removeListener(_changed);
     channelArchiveChanges.removeListener(_changed);
     _revision++;
@@ -110,6 +122,7 @@ class ChatCubit extends Cubit<ChatState> {
   }
 
   final ChatRepository _repository;
+  final OpenWorkspaceChat? _openWorkspaceChat;
   ChatRepository get repository => _repository;
 
   Future<void> load({bool silent = false}) async {
@@ -190,8 +203,18 @@ class ChatCubit extends Cubit<ChatState> {
         archiveError: current.archiveError,
       ),
     );
+    String? parentWorkspace;
+    for (final channel in current.conversations) {
+      if (channel.isChannel && channel.id == parentId) {
+        parentWorkspace = channel.workspaceId;
+        break;
+      }
+    }
+    final scoped = parentWorkspace == null
+        ? null
+        : _openWorkspaceChat?.call(parentWorkspace);
     try {
-      final channel = await _repository.createChannel(
+      final channel = await (scoped?.$1 ?? _repository).createChannel(
         name: name,
         parentId: parentId,
       );
@@ -210,6 +233,8 @@ class ChatCubit extends Cubit<ChatState> {
         emit(current);
       }
       return false;
+    } finally {
+      await scoped?.$2();
     }
   }
 }

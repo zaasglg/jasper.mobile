@@ -10,9 +10,98 @@ import 'package:jospar/features/chat/data/models/chat_message_model.dart';
 import 'package:jospar/features/chat/domain/repositories/chat_repository.dart';
 import 'package:jospar/features/chat/presentation/cubit/conversation_cubit.dart';
 import 'package:jospar/features/chat/presentation/screens/conversation_screen.dart';
+import 'package:jospar/features/chat/presentation/widgets/conversation_menu.dart';
+import 'package:jospar/features/chat/presentation/widgets/video_note_capture.dart';
 import 'package:jospar/core/widgets/user_avatar.dart';
 
 void main() {
+  testWidgets('chat camera opens quick recording with one tap', (tester) async {
+    const chat = ChatConversationModel(
+      id: 'peer',
+      threadId: 'dm:me:peer',
+      title: 'Собеседник',
+      isChannel: false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BlocProvider(
+          create: (_) =>
+              ConversationCubit(_BlockChatRepository(), chat)..load(),
+          child: const ConversationScreen(conversation: chat),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final camera = find.byKey(const Key('conversation-video-note'));
+    final input = find.byKey(const Key('conversation-composer'));
+    final capture = find.byType(VideoNoteCapture);
+    await tester.enterText(input, 'Черновик');
+    await tester.pump();
+    expect(camera, findsNothing);
+    expect(find.byKey(const Key('conversation-send')), findsOneWidget);
+    await tester.enterText(input, '');
+    await tester.pump();
+    expect(find.byKey(const Key('voice-record')), findsOneWidget);
+
+    await tester.tap(camera);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<VideoNoteCapture>(capture).quickTap, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(capture, findsNothing);
+    expect(camera, findsOneWidget);
+  });
+
+  testWidgets('chat list row can block and unblock a direct contact', (
+    tester,
+  ) async {
+    final repository = _BlockChatRepository();
+    const chat = ChatConversationModel(
+      id: 'peer',
+      threadId: 'dm:me:peer',
+      title: 'Собеседник',
+      isChannel: false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ConversationMenuButton(
+            conversation: chat,
+            repository: repository,
+            chats: const [chat],
+            onOpen: () {},
+            onChanged: () async {},
+          ),
+        ),
+      ),
+    );
+    final menu = find.byTooltip('Действия: Собеседник');
+    final block = find.text('Заблокировать контакт');
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(block);
+    await tester.pumpAndSettle();
+    expect(find.text('Заблокировать контакт?'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect((await repository.contactBlock('peer')).blockedByMe, isFalse);
+
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(block);
+    await tester.pumpAndSettle();
+    await tester.tap(block);
+    await tester.pumpAndSettle();
+    expect((await repository.contactBlock('peer')).blockedByMe, isTrue);
+
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Разблокировать контакт'));
+    await tester.pumpAndSettle();
+    expect((await repository.contactBlock('peer')).blockedByMe, isFalse);
+  });
+
   testWidgets(
     'direct chat call buttons have matching tap targets and centers',
     (tester) async {

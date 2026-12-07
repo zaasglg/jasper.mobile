@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/widgets/task_completion_indicator.dart';
 import '../../../projects/domain/entities/project_task_cover.dart';
@@ -6,6 +7,7 @@ import '../../../projects/domain/entities/task_assignee_model.dart';
 import '../../../projects/domain/entities/task_epic_model.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import 'board_style.dart';
+import '../cubit/kanban_state.dart';
 import '../../../../core/theme/task_label_color.dart';
 import '../../../../core/theme/app_icon_sizes.dart';
 import '../../../../core/theme/app_ui_tokens.dart';
@@ -33,6 +35,9 @@ enum TaskCardAction {
   labels('Метки', LucideIcons.tag),
   duplicate('Дублировать', LucideIcons.copy),
   move('Переместить', LucideIcons.arrowRight),
+  pin('Закрепить в колонке', LucideIcons.pin),
+  subscription('Переключить подписку', LucideIcons.bell),
+  dates('Сроки', LucideIcons.calendarDays),
   schedule('В ежедневник', LucideIcons.calendarPlus),
   share('Поделиться', LucideIcons.share2),
   copyLink('Копировать ссылку', LucideIcons.link),
@@ -72,47 +77,63 @@ class TaskCard extends StatelessWidget {
   final CardViewSettings cardView;
 
   Future<void> _showActions(BuildContext context) async {
+    final ios = defaultTargetPlatform == TargetPlatform.iOS;
     final action = await showAppActionMenu<TaskCardAction>(
       context,
+      grouped: ios,
+      useRootNavigator: ios,
       title: task.title.isEmpty ? 'Без названия' : task.title,
       eyebrow: task.displayId.isEmpty ? 'Действия с задачей' : task.displayId,
       groups: [
         for (final group in [
           [
-            TaskCardAction.cover,
             TaskCardAction.edit,
-            TaskCardAction.epics,
-            TaskCardAction.labels,
-            TaskCardAction.duplicate,
             TaskCardAction.move,
-            TaskCardAction.share,
-            TaskCardAction.copyLink,
-            TaskCardAction.translate,
+            TaskCardAction.dates,
+            TaskCardAction.labels,
+            TaskCardAction.epics,
+          ],
+          [
+            TaskCardAction.pin,
+            TaskCardAction.subscription,
             TaskCardAction.schedule,
           ],
-          [TaskCardAction.archive],
-          [TaskCardAction.delete],
+          [
+            TaskCardAction.cover,
+            TaskCardAction.duplicate,
+            TaskCardAction.translate,
+            TaskCardAction.share,
+            TaskCardAction.copyLink,
+          ],
+          [TaskCardAction.archive, TaskCardAction.delete],
         ])
           [
             for (final action in group)
-              if (onAction != null ||
-                  {
-                    TaskCardAction.edit,
-                    TaskCardAction.schedule,
-                    TaskCardAction.share,
-                    TaskCardAction.copyLink,
-                  }.contains(action))
+              if ((!task.archived || action != TaskCardAction.pin) &&
+                  (onAction != null ||
+                      {
+                        TaskCardAction.edit,
+                        TaskCardAction.schedule,
+                        TaskCardAction.share,
+                        TaskCardAction.copyLink,
+                      }.contains(action)))
                 AppMenuAction(
                   value: action,
-                  label: action.label,
+                  label: action == TaskCardAction.pin && task.isPinnedInKanban
+                      ? 'Открепить'
+                      : action.label,
                   icon: action.icon,
-                  enabled: action != TaskCardAction.move || onMove != null,
+                  enabled: switch (action) {
+                    TaskCardAction.move => !task.archived && onMove != null,
+                    _ => true,
+                  },
                   destructive: action == TaskCardAction.delete,
                   muted: action == TaskCardAction.archive,
                   opensSubmenu: {
                     TaskCardAction.epics,
                     TaskCardAction.labels,
                     TaskCardAction.move,
+                    TaskCardAction.dates,
                     TaskCardAction.translate,
                   }.contains(action),
                 ),
@@ -124,7 +145,7 @@ class TaskCard extends StatelessWidget {
       case TaskCardAction.edit:
         context.push('/tasks/${task.id}', extra: task);
       case TaskCardAction.move:
-        onMove?.call();
+        if (!task.archived) onMove?.call();
       case TaskCardAction.schedule:
         showScheduleProjectTask(context, task);
       case TaskCardAction.copyLink:
@@ -196,8 +217,9 @@ class TaskCard extends StatelessWidget {
         cardView.shows(CardField.timing) &&
         task.isTimingEnabled &&
         timingMinutes > 0;
+    final date = task.end ?? task.start;
     final hasMetadata =
-        (cardView.shows(CardField.dates) && task.end != null) ||
+        (cardView.shows(CardField.dates) && date != null) ||
         (cardView.shows(CardField.checklists) && task.checklistTotal > 0) ||
         (cardView.shows(CardField.files) && task.fileCount > 0) ||
         (cardView.shows(CardField.comments) && task.commentCount > 0) ||
@@ -299,6 +321,15 @@ class TaskCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (boardStyle && task.isPinnedInKanban)
+                  Tooltip(
+                    message: tr(context, 'Закреплено в колонке'),
+                    child: Icon(
+                      LucideIcons.pin,
+                      size: 14,
+                      color: colors.primary,
+                    ),
+                  ),
                 if (boardStyle)
                   IconButton(
                     key: ValueKey('task-actions-${task.id}'),
@@ -326,20 +357,22 @@ class TaskCard extends StatelessWidget {
                   for (final epic in visibleEpics)
                     _TaskTag(
                       text: epic.name,
-                      color: boardStyle
-                          ? colors.onSurfaceVariant
-                          : _parseTagColor(epic.color),
+                      color: _parseTagColor(epic.color),
                       kind: 'Эпик',
+                      icon: TaskCardAction.epics.icon,
                     ),
                   for (final label in visibleLabels)
-                    _TaskTag(
-                      text: label.text,
-                      color: boardStyle
-                          ? colors.onSurfaceVariant
-                          : _parseTagColor(label.color),
-                      kind: label.isPersonal ? 'Личная метка' : 'Метка',
-                      outlined: label.isPersonal,
-                      personal: label.isPersonal,
+                    InkWell(
+                      onTap: onAction == null || isUpdating
+                          ? null
+                          : () => onAction!(TaskCardAction.labels),
+                      borderRadius: BorderRadius.circular(8),
+                      child: _TaskTag(
+                        text: label.text,
+                        color: taskLabelColor(label.color),
+                        kind: label.isPersonal ? 'Личная метка' : 'Метка',
+                        icon: label.isPersonal ? LucideIcons.lockKeyhole : null,
+                      ),
                     ),
                 ],
               ),
@@ -355,31 +388,37 @@ class TaskCard extends StatelessWidget {
                       runSpacing: 7,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (cardView.shows(CardField.dates) && task.end != null)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                LucideIcons.calendarDays,
-                                size: AppIconSizes.standard,
-                                color: overdue
-                                    ? AppColors.of(context).error
-                                    : AppColors.of(context).muted,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                formatRussianTaskDate(task.end!),
-                                style: GoogleFonts.inter(
-                                  fontSize: 11.5,
-                                  fontWeight: overdue
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
+                        if (cardView.shows(CardField.dates) && date != null)
+                          InkWell(
+                            onTap: onAction == null || isUpdating
+                                ? null
+                                : () => onAction!(TaskCardAction.dates),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.calendarDays,
+                                  size: AppIconSizes.standard,
                                   color: overdue
                                       ? AppColors.of(context).error
                                       : AppColors.of(context).muted,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 4),
+                                Text(
+                                  formatRussianTaskDate(date),
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11.5,
+                                    fontWeight: overdue
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: overdue
+                                        ? AppColors.of(context).error
+                                        : AppColors.of(context).muted,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         if (showTiming)
                           _TaskCardCount(
@@ -555,17 +594,17 @@ class _TaskTag extends StatelessWidget {
     required this.text,
     required this.color,
     required this.kind,
-    this.outlined = false,
-    this.personal = false,
+    this.icon,
   });
   final String text;
   final Color color;
   final String kind;
-  final bool outlined;
-  final bool personal;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
+    const fontSize = 10.0;
+    const radius = BorderRadius.all(Radius.circular(6));
     final dark = Theme.of(context).brightness == Brightness.dark;
     final foreground = Color.lerp(
       color,
@@ -583,20 +622,13 @@ class _TaskTag extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
           decoration: BoxDecoration(
             color: color.withValues(alpha: dark ? 0.18 : 0.1),
-            borderRadius: BorderRadius.circular(6),
-            border: outlined
-                ? Border.all(color: color.withValues(alpha: 0.35))
-                : null,
+            borderRadius: radius,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (personal) ...[
-                Icon(
-                  LucideIcons.lockKeyhole,
-                  size: AppIconSizes.standard,
-                  color: foreground,
-                ),
+              if (icon != null) ...[
+                Icon(icon, size: fontSize, color: foreground),
                 const SizedBox(width: 4),
               ],
               Flexible(
@@ -605,7 +637,7 @@ class _TaskTag extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
-                    fontSize: 10,
+                    fontSize: fontSize,
                     fontWeight: FontWeight.w600,
                     color: foreground,
                   ),

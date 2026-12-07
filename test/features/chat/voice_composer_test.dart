@@ -81,20 +81,26 @@ void main() {
     );
     final attachments = find.byKey(const Key('chat-attachments'));
     final microphone = find.byKey(const Key('voice-record'));
+    final camera = find.byKey(const Key('conversation-video-note'));
     expect(tester.getSize(attachments), const Size.square(48));
     expect(tester.getSize(microphone), const Size.square(48));
+    expect(tester.getSize(camera), const Size.square(48));
     expect(tester.getCenter(attachments).dy, tester.getCenter(microphone).dy);
+    expect(tester.getCenter(camera).dy, tester.getCenter(microphone).dy);
     expect(tester.takeException(), isNull);
     await tester.tap(attachments);
     await tester.pumpAndSettle();
     expect(find.text('Фото и видео'), findsOneWidget);
     expect(find.text('Файлы'), findsOneWidget);
-    expect(find.text('Видеозаметка'), findsOneWidget);
+    expect(find.text('Видеозаметка'), findsNothing);
     await tester.tap(find.text('Фото и видео'));
     await tester.pumpAndSettle();
     expect(gallery, 1);
     expect(files, 0);
     expect(video, 0);
+    await tester.tap(camera);
+    await tester.pumpAndSettle();
+    expect(video, 1);
   });
 
   testWidgets('backgrounding while permission is pending cancels startup', (

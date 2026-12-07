@@ -1,3 +1,5 @@
+import '../../../../core/widgets/app_settings_group.dart';
+import '../../../../core/widgets/app_dialog.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../data/models/task_label_dto.dart';
 import '../../domain/utils/task_label_utils.dart';
@@ -21,7 +23,8 @@ typedef _LabelCatalog = ({
 
 /// Selection and creation share one bottom-sheet route and one modal barrier.
 class TaskLabelsEditor extends StatefulWidget {
-  const TaskLabelsEditor({super.key});
+  const TaskLabelsEditor({super.key, this.allowCatalogDeletion = false});
+  final bool allowCatalogDeletion;
   @override
   State<TaskLabelsEditor> createState() => _TaskLabelsEditorState();
 }
@@ -62,6 +65,22 @@ class _TaskLabelsEditorState extends State<TaskLabelsEditor> {
         ),
       ...(personal ? remote.personal : remote.shared),
     ]);
+  }
+
+  Future<void> _deleteLabel(TaskLabelModel label, bool personal) async {
+    final confirmed = await showAppConfirmation(
+      context,
+      tr(context, 'Удалить метку?'),
+      tr(context, 'Метка будет удалена из каталога и задач проекта.'),
+      confirmLabel: tr(context, 'Удалить'),
+      destructive: true,
+    );
+    if (confirmed != true || !mounted) return;
+    final cubit = context.read<TaskDetailsCubit>();
+    if (await cubit.deleteCatalogLabel(label.text, personal: personal) &&
+        mounted) {
+      setState(() => _future = cubit.getLabelCatalog());
+    }
   }
 
   void _openForm(bool personal, [TaskLabelModel? label]) {
@@ -150,116 +169,130 @@ class _TaskLabelsEditorState extends State<TaskLabelsEditor> {
   }
 
   @override
-  Widget build(
-    BuildContext context,
-  ) => BlocBuilder<TaskDetailsCubit, TaskDetailsState>(
-    builder: (context, state) => PopScope(
-      canPop: _personalForm == null && !_saving && !state.isSaving,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && _personalForm != null) _back();
-      },
-      child: FutureBuilder<_LabelCatalog>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Padding(
-              padding: EdgeInsets.all(AppSpacing.lg),
-              child: Center(
-                heightFactor: 1,
-                child: CircularProgressIndicator(),
-              ),
-            );
-          }
-          if (snapshot.hasError) {
-            return Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(tr(context, 'Не удалось загрузить метки.')),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _future = context
-                          .read<TaskDetailsCubit>()
-                          .getLabelCatalog();
-                    }),
-                    child: Text(tr(context, 'Повторить')),
+  Widget build(BuildContext context) =>
+      BlocBuilder<TaskDetailsCubit, TaskDetailsState>(
+        builder: (context, state) => PopScope(
+          canPop: _personalForm == null && !_saving && !state.isSaving,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop && _personalForm != null) _back();
+          },
+          child: FutureBuilder<_LabelCatalog>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Padding(
+                  padding: EdgeInsets.all(AppSpacing.lg),
+                  child: Center(
+                    heightFactor: 1,
+                    child: CircularProgressIndicator(),
                   ),
-                ],
-              ),
-            );
-          }
-          final remote = snapshot.data!;
-          final busy = state.isSaving || _saving;
-          if (_personalForm != null) {
-            return SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                0,
-                AppSpacing.md,
-                AppSpacing.md,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+                );
+              }
+              if (snapshot.hasError) {
+                return Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      AppBackButton(
-                        tooltip: tr(context, 'Назад к меткам'),
-                        enabled: !busy,
-                        onPressed: _back,
-                      ),
-                      Expanded(
-                        child: Text(
-                          _editing == null
-                              ? tr(context, 'Новая метка')
-                              : tr(context, 'Изменить метку'),
-                          style: AppTypography.title(context),
-                        ),
+                      Text(tr(context, 'Не удалось загрузить метки.')),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _future = context
+                              .read<TaskDetailsCubit>()
+                              .getLabelCatalog();
+                        }),
+                        child: Text(tr(context, 'Повторить')),
                       ),
                     ],
                   ),
-                  Text(
-                    _personalForm!
-                        ? tr(context, 'Личная метка')
-                        : tr(context, 'Метка проекта'),
-                    style: AppTypography.caption(context),
+                );
+              }
+              final remote = snapshot.data!;
+              final busy = state.isSaving || _saving;
+              if (_personalForm != null) {
+                return SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    AppSpacing.md,
                   ),
-                  const SizedBox(height: AppSpacing.smMd),
-                  AppFormField(
-                    label: tr(context, 'Название'),
-                    child: TextField(
-                      key: const Key('label_name'),
-                      controller: _name,
-                      enabled: !busy,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        errorText: trn(context, _error),
-                        errorMaxLines: 4,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppFormField(
-                    label: tr(context, 'Цвет'),
-                    child: AppColorPicker(
-                      value: _color,
-                      enabled: !busy,
-                      onChanged: (value) => setState(() => _color = value),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  OverflowBar(
-                    spacing: AppSpacing.sm,
-                    overflowSpacing: AppSpacing.sm,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      TextButton(
-                        onPressed: busy ? null : _back,
-                        child: Text(tr(context, 'Отмена')),
+                      Row(
+                        children: [
+                          AppBackButton(
+                            tooltip: tr(context, 'Назад к меткам'),
+                            enabled: !busy,
+                            onPressed: _back,
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _editing == null
+                                      ? tr(context, 'Новая метка')
+                                      : tr(context, 'Изменить метку'),
+                                  style: AppTypography.title(context),
+                                ),
+                                Text(
+                                  _personalForm!
+                                      ? tr(context, 'Личная метка')
+                                      : tr(context, 'Метка проекта'),
+                                  style: AppTypography.caption(context),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: AppSpacing.md),
+                      AppFormField(
+                        label: tr(context, 'Название'),
+                        child: TextField(
+                          key: const Key('label_name'),
+                          controller: _name,
+                          enabled: !busy,
+                          textCapitalization: TextCapitalization.sentences,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _save(remote),
+                          decoration: InputDecoration(
+                            prefixIcon: Center(
+                              widthFactor: 1,
+                              heightFactor: 1,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: taskLabelColor(_color),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const SizedBox.square(dimension: 16),
+                              ),
+                            ),
+                            errorText: trn(context, _error),
+                            errorMaxLines: 4,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      AppFormField(
+                        label: tr(context, 'Цвет'),
+                        child: AppColorPicker(
+                          value: _color,
+                          enabled: !busy,
+                          onChanged: (value) => setState(() => _color = value),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
                       FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                          shape: const StadiumBorder(),
+                        ),
                         onPressed: busy ? null : () => _save(remote),
                         child: Text(
                           busy
@@ -267,112 +300,225 @@ class _TaskLabelsEditorState extends State<TaskLabelsEditor> {
                               : tr(context, 'Сохранить'),
                         ),
                       ),
+                      TextButton(
+                        onPressed: busy ? null : _back,
+                        child: Text(tr(context, 'Отмена')),
+                      ),
                     ],
                   ),
-                ],
-              ),
-            );
-          }
-          final cubit = context.read<TaskDetailsCubit>();
-          return ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              0,
-              AppSpacing.md,
-              AppSpacing.sm,
-            ),
-            children: [
-              for (final personal in [false, true]) ...[
-                Text(
-                  personal
-                      ? tr(context, 'Личные метки')
-                      : tr(context, 'Метки проекта'),
-                  style: AppTypography.title(context),
+                );
+              }
+              final cubit = context.read<TaskDetailsCubit>();
+              return ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  0,
+                  AppSpacing.md,
+                  AppSpacing.sm,
                 ),
-                if (personal && (state.currentUser?.id.isEmpty ?? true))
-                  Text(
+                children: [
+                  for (final personal in [false, true])
+                    _buildCatalogSection(
+                      context,
+                      cubit,
+                      state,
+                      remote,
+                      personal,
+                      busy,
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+  Widget _buildCatalogSection(
+    BuildContext context,
+    TaskDetailsCubit cubit,
+    TaskDetailsState state,
+    _LabelCatalog remote,
+    bool personal,
+    bool busy,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    final labels = _catalog(remote, personal);
+    final selected = cubit.labelsForScope(personal);
+    final selectedKeys = selected
+        .map((label) => taskLabelKey(label.text))
+        .toSet();
+    final available = !personal || state.currentUser?.id.isNotEmpty == true;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Text(
+              tr(context, personal ? 'Личные метки' : 'Метки проекта'),
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: colors.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          AppSettingsGroup(
+            radius: 24,
+            children: [
+              if (!available || labels.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Text(
                     tr(
                       context,
-                      'Не удалось определить текущего пользователя. Откройте задачу повторно.',
+                      available
+                          ? 'Нет меток'
+                          : 'Не удалось определить текущего пользователя. Откройте задачу повторно.',
                     ),
-                  )
-                else ...[
-                  if (_catalog(remote, personal).isEmpty)
-                    Padding(
-                      padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                      child: Text(tr(context, 'Нет меток. Создайте новую.')),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
                     ),
-                  for (final label in _catalog(remote, personal))
-                    Row(
-                      children: [
-                        Expanded(
-                          child: CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            title: Text(label.text),
-                            secondary: Container(
-                              width: AppSpacing.md,
-                              height: AppSpacing.md,
-                              decoration: BoxDecoration(
-                                color: taskLabelColor(label.color),
-                                shape: BoxShape.circle,
+                  ),
+                ),
+              if (available)
+                for (final label in labels)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: CheckboxListTile(
+                          checkboxShape: const CircleBorder(),
+                          dense: true,
+                          tileColor: Colors.transparent,
+                          contentPadding: const EdgeInsetsDirectional.only(
+                            start: 16,
+                            end: 4,
+                          ),
+                          controlAffinity: ListTileControlAffinity.trailing,
+                          title: Row(
+                            children: [
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: taskLabelColor(label.color),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const SizedBox.square(dimension: 12),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Tooltip(
+                                  message: label.text,
+                                  child: Text(
+                                    label.text,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          value: selectedKeys.contains(
+                            taskLabelKey(label.text),
+                          ),
+                          onChanged: busy
+                              ? null
+                              : (value) async {
+                                  await cubit.saveScopedLabels(
+                                    [
+                                      ...selected.where(
+                                        (entry) =>
+                                            taskLabelKey(entry.text) !=
+                                            taskLabelKey(label.text),
+                                      ),
+                                      if (value == true) label,
+                                    ],
+                                    personal: personal,
+                                    catalog: labels,
+                                  );
+                                },
+                        ),
+                      ),
+                      PopupMenuButton<bool>(
+                        tooltip: tr(context, 'Действия с меткой'),
+                        color: colors.surface,
+                        surfaceTintColor: Colors.transparent,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        position: PopupMenuPosition.under,
+                        enabled: !busy,
+                        icon: Icon(
+                          LucideIcons.ellipsis,
+                          size: 19,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        onSelected: (remove) {
+                          if (remove) {
+                            _deleteLabel(label, personal);
+                          } else {
+                            _openForm(personal, label);
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          PopupMenuItem(
+                            value: false,
+                            child: Row(
+                              children: [
+                                const Icon(LucideIcons.pencil, size: 17),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Text(tr(context, 'Изменить метку')),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (widget.allowCatalogDeletion)
+                            PopupMenuItem(
+                              value: true,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    LucideIcons.trash2,
+                                    size: 17,
+                                    color: colors.error,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Flexible(
+                                    child: Text(
+                                      tr(context, 'Удалить метку'),
+                                      style: TextStyle(color: colors.error),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            value: cubit
-                                .labelsForScope(personal)
-                                .any(
-                                  (e) =>
-                                      taskLabelKey(e.text) ==
-                                      taskLabelKey(label.text),
-                                ),
-                            onChanged: busy
-                                ? null
-                                : (selected) async {
-                                    final current = cubit.labelsForScope(
-                                      personal,
-                                    );
-                                    await cubit.saveScopedLabels(
-                                      [
-                                        ...current.where(
-                                          (e) =>
-                                              taskLabelKey(e.text) !=
-                                              taskLabelKey(label.text),
-                                        ),
-                                        if (selected == true) label,
-                                      ],
-                                      personal: personal,
-                                      catalog: _catalog(remote, personal),
-                                    );
-                                  },
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: tr(context, 'Изменить метку'),
-                          onPressed: busy
-                              ? null
-                              : () => _openForm(personal, label),
-                          icon: const Icon(LucideIcons.pencil, size: 20),
-                        ),
-                      ],
-                    ),
-                  TextButton.icon(
-                    key: ValueKey(
-                      personal
-                          ? 'create_personal_label'
-                          : 'create_project_label',
-                    ),
-                    onPressed: busy ? null : () => _openForm(personal),
-                    icon: const Icon(LucideIcons.plus),
-                    label: Text(tr(context, 'Добавить метку')),
+                        ],
+                      ),
+                      const SizedBox(width: 4),
+                    ],
                   ),
-                ],
-                const SizedBox(height: AppSpacing.sm),
-              ],
+              if (available)
+                ListTile(
+                  key: ValueKey(
+                    personal ? 'create_personal_label' : 'create_project_label',
+                  ),
+                  dense: true,
+                  tileColor: Colors.transparent,
+                  leading: const Icon(LucideIcons.plus, size: 18),
+                  title: Text(tr(context, 'Добавить метку')),
+                  textColor: colors.primary,
+                  iconColor: colors.primary,
+                  onTap: busy ? null : () => _openForm(personal),
+                ),
             ],
-          );
-        },
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }

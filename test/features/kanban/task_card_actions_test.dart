@@ -1,4 +1,13 @@
+import 'package:flutter/foundation.dart';
+import 'package:jospar/core/di/service_locator.dart';
+import 'package:jospar/core/widgets/app_action_menu.dart';
+import 'package:jospar/features/collaboration/domain/project_participants_repository.dart';
+import 'package:jospar/features/tasks/presentation/widgets/task_dates_sheet.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
+import 'package:jospar/features/projects/domain/entities/project_task_model.dart';
+import 'package:jospar/features/projects/domain/entities/task_epic_model.dart';
+import 'package:jospar/features/tasks/domain/entities/task_label_model.dart';
+import 'package:jospar/features/kanban/presentation/widgets/task_card.dart';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -119,6 +128,69 @@ KanbanRepositoryImpl _repository(_Adapter adapter) => KanbanRepositoryImpl(
 );
 
 void main() {
+  testWidgets('column card uses the saved colors of epics and task labels', (
+    tester,
+  ) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: TaskCard(
+            boardStyle: true,
+            task: ProjectTaskModel(
+              id: 'task',
+              projectId: 'project',
+              status: 'TODO',
+              epics: [
+                TaskEpicModel(
+                  id: 'epic',
+                  name: 'Архитектура',
+                  color: '#2563EB',
+                ),
+              ],
+              labels: [
+                TaskLabelModel(
+                  id: 'red',
+                  text: 'Срочно',
+                  color: 'var(--label-red)',
+                ),
+                TaskLabelModel(
+                  id: 'green',
+                  text: 'Проверить',
+                  color: '#16A34A',
+                  isPersonal: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final heights = <double>{};
+    for (final (tooltip, color) in [
+      ('Эпик: Архитектура', const Color(0xFF2563EB)),
+      ('Метка: Срочно', const Color(0xFFE11D48)),
+      ('Личная метка: Проверить', const Color(0xFF16A34A)),
+    ]) {
+      final chip = find.descendant(
+        of: find.byTooltip(tooltip),
+        matching: find.byType(Container),
+      );
+      final decoration =
+          tester.widget<Container>(chip).decoration! as BoxDecoration;
+      expect(decoration.color, color.withValues(alpha: 0.1));
+      heights.add(tester.getSize(chip).height);
+    }
+    expect(heights, hasLength(1));
+    expect(
+      find.descendant(
+        of: find.byTooltip('Эпик: Архитектура'),
+        matching: find.byIcon(TaskCardAction.epics.icon),
+      ),
+      findsOneWidget,
+    );
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
@@ -324,6 +396,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final role in ['ADMIN', 'EXECUTOR']) {
+    testWidgets('iOS action sheet checks project date permissions ($role)', (
+      tester,
+    ) async {
+      final participants = _ProjectRole(role);
+      sl.registerSingleton<ProjectParticipantsRepository>(participants);
+      addTearDown(() => sl.unregister<ProjectParticipantsRepository>());
+      final cubit = KanbanCubit(_repository(_Adapter()));
+      addTearDown(cubit.close);
+      await tester.runAsync(() => cubit.load('project'));
+      await pumpBoard(tester, cubit);
+
+      await tester.tap(find.byKey(const ValueKey('task-actions-task')));
+      await tester.pumpAndSettle();
+      final sheet = tester.widget<AppActionSheet<dynamic>>(
+        find.byWidgetPredicate((widget) => widget is AppActionSheet<dynamic>),
+      );
+      expect(sheet.grouped, isTrue);
+      await tester.tap(find.text('Сроки'));
+      await tester.pumpAndSettle();
+      expect(participants.requestedProject, 'project');
+      expect(
+        find.byType(TaskDatesSheet),
+        role == 'ADMIN' ? findsOneWidget : findsNothing,
+      );
+      if (role == 'EXECUTOR') {
+        expect(
+          find.text('Сроки может менять администратор проекта.'),
+          findsOneWidget,
+        );
+      }
+    }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+  }
+
   testWidgets('clipboard and native share receive encoded task link', (
     tester,
   ) async {
@@ -353,6 +459,8 @@ void main() {
     await action(tester, 'Копировать ссылку');
     expect(clipboard, 'https://jospar.me/tasks?project=project&taskId=task');
     await action(tester, 'Поделиться');
+    await tester.tap(find.text('В другом приложении'));
+    await tester.pumpAndSettle();
     expect(shares, hasLength(1));
     expect((shares.single.arguments as Map)['text'], contains(clipboard!));
   });
@@ -407,4 +515,19 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+class _ProjectRole implements ProjectParticipantsRepository {
+  _ProjectRole(this.role);
+  final String role;
+  String? requestedProject;
+
+  @override
+  Future<String> myRole(String id) async {
+    requestedProject = id;
+    return role;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -9,6 +9,14 @@ abstract interface class TaskLabelCatalogRepository {
   getLabelCatalog(String taskId);
 }
 
+abstract interface class TaskLabelCatalogDeletionRepository {
+  Future<void> deleteCatalogLabel(
+    String taskId,
+    String text, {
+    required bool personal,
+  });
+}
+
 abstract interface class TaskExtrasRepository {
   Future<List<TaskEpicModel>> getEpics(String projectId);
   Future<TaskDetailsPayload> updateEpics(String taskId, List<String> ids);

@@ -1,6 +1,5 @@
 import 'package:jospar/core/widgets/user_avatar.dart';
 import 'package:jospar/features/projects/domain/entities/task_assignee_model.dart';
-import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'move_test_app.dart';
 import 'package:jospar/features/tasks/data/models/task_detail_model.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
@@ -311,18 +310,26 @@ void main() {
       await tester.tap(find.text(section));
       await tester.pumpAndSettle();
     }
-    await tester.tap(
-      find.descendant(
-        of: find.byType(CupertinoSlidingSegmentedControl<TaskCompletionFilter>),
-        matching: find.text('Готово'),
-      ),
-    );
+    final completionRows = find.byType(RadioListTile<TaskCompletionFilter>);
+    for (final (label, value) in [
+      ('Завершённые', TaskCompletionFilter.done),
+      ('Незавершённые', TaskCompletionFilter.undone),
+      ('Все задачи', TaskCompletionFilter.all),
+    ]) {
+      final row = find.widgetWithText(
+        RadioListTile<TaskCompletionFilter>,
+        label,
+      );
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(completionRows, findsNWidgets(3));
+      expect(cubit.state.filters.completion, value);
+      expect(tester.getCenter(doneButton), donePosition);
+    }
+    await tester.ensureVisible(find.text('Эпик'));
     await tester.pumpAndSettle();
-    expect(cubit.state.filters.completion, TaskCompletionFilter.done);
-    expect(tester.getCenter(doneButton), donePosition);
-    await tester.tap(find.text('Все').hitTestable().last);
-    await tester.pumpAndSettle();
-    expect(cubit.state.filters.completion, TaskCompletionFilter.all);
     await tester.tap(find.text('Эпик'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Архитектура').hitTestable().last);

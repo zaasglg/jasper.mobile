@@ -19,6 +19,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/dashboard_surface.dart';
 import '../../../core/widgets/app_action_menu.dart';
 import '../../../core/widgets/app_back_button.dart';
+import '../../../core/widgets/app_composer_surface.dart';
 import '../../../core/widgets/app_form_surface.dart';
 import '../domain/entities/managed_space.dart';
 import '../domain/entities/space_kind.dart';
@@ -62,36 +63,44 @@ class _ManagementBody extends StatelessWidget {
     builder: (context, state) {
       final cubit = context.read<CollaborationCubit>();
       final space = state.space;
+      final isProject = cubit.kind == SpaceKind.project;
       final colors = AppColors.of(context);
       final isDark = Theme.of(context).brightness == Brightness.dark;
-      final dividerColor = isDark ? colors.border : const Color(0xFFF1F5F9);
+      final dividerColor = isProject || isDark
+          ? colors.border
+          : const Color(0xFFF1F5F9);
       return Scaffold(
-        backgroundColor: isDark ? colors.canvas : const Color(0xFFF8F9FC),
-        appBar: AppBar(
-          backgroundColor: isDark ? colors.canvas : Colors.white,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          leading: const AppBackButton(),
-          title: Text(
-            tr(context, "Настройки {p0}", {
-              'p0': cubit.kind == SpaceKind.project ? 'проекта' : 'workspace',
-            }),
-            style: GoogleFonts.inter(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: colors.ink,
-            ),
-          ),
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(1),
-            child: Divider(
-              height: 1,
-              thickness: 1,
-              color: isDark ? colors.border : const Color(0xFFEBEFF5),
-            ),
-          ),
-        ),
+        backgroundColor: isProject
+            ? colors.chatCanvas
+            : isDark
+            ? colors.canvas
+            : const Color(0xFFF8F9FC),
+        extendBodyBehindAppBar: isProject,
+        appBar: isProject
+            ? const _ProjectSettingsBar()
+            : AppBar(
+                backgroundColor: isDark ? colors.canvas : Colors.white,
+                surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                leading: const AppBackButton(),
+                title: Text(
+                  tr(context, "Настройки {p0}", {'p0': 'workspace'}),
+                  style: GoogleFonts.inter(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: colors.ink,
+                  ),
+                ),
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(1),
+                  child: Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: isDark ? colors.border : const Color(0xFFEBEFF5),
+                  ),
+                ),
+              ),
         body: space == null
             ? Center(
                 child: state.loading
@@ -105,9 +114,16 @@ class _ManagementBody extends StatelessWidget {
                 top: false,
                 child: AppFormSurface(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(
+                    keyboardDismissBehavior: isProject
+                        ? ScrollViewKeyboardDismissBehavior.onDrag
+                        : ScrollViewKeyboardDismissBehavior.manual,
+                    padding: EdgeInsets.fromLTRB(
                       AppSpacing.md,
-                      AppSpacing.md,
+                      isProject
+                          ? MediaQuery.paddingOf(context).top +
+                                kToolbarHeight +
+                                AppSpacing.md
+                          : AppSpacing.md,
                       AppSpacing.md,
                       AppSpacing.xl,
                     ),
@@ -120,39 +136,41 @@ class _ManagementBody extends StatelessWidget {
                             color: colors.accent,
                           ),
                         ),
+                      if (isProject) ...[
+                        _ProjectSettingsHeading(name: space.name),
+                        const SizedBox(height: AppSpacing.lg),
+                      ],
                       _SettingsSectionLabel(
                         text: tr(
                           context,
-                          cubit.kind == SpaceKind.project
-                              ? 'Основные данные'
-                              : 'Основные настройки',
+                          isProject ? 'Основные данные' : 'Основные настройки',
                         ),
+                        projectStyle: isProject,
                       ),
                       const SizedBox(height: AppSpacing.sm),
-                      _SettingsCard(
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          child: _SpaceFields(
-                            key: ValueKey(space),
-                            space: space,
-                            kind: cubit.kind,
-                            saving: state.saving,
-                            onSave: (changes) => cubit.run(
-                              () => cubit.repository.updateSpace(
-                                cubit.kind,
-                                cubit.id,
-                                changes,
-                              ),
-                            ),
+                      _SpaceFields(
+                        key: ValueKey(space),
+                        space: space,
+                        kind: cubit.kind,
+                        saving: state.saving,
+                        onSave: (changes) => cubit.run(
+                          () => cubit.repository.updateSpace(
+                            cubit.kind,
+                            cubit.id,
+                            changes,
                           ),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.mdLg),
                       if (cubit.kind == SpaceKind.project) ...[
                         if (space.parentId == null) ...[
-                          _SettingsSectionLabel(text: tr(context, 'Структура')),
+                          _SettingsSectionLabel(
+                            text: tr(context, 'Структура'),
+                            projectStyle: true,
+                          ),
                           const SizedBox(height: AppSpacing.sm),
                           _SettingsCard(
+                            projectStyle: true,
                             child: KeyedSubtree(
                               key: const Key('create_subproject_action'),
                               child: _ActionTile(
@@ -184,9 +202,13 @@ class _ManagementBody extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.mdLg),
                         ],
-                        _SettingsSectionLabel(text: tr(context, 'Доступ')),
+                        _SettingsSectionLabel(
+                          text: tr(context, 'Доступ'),
+                          projectStyle: true,
+                        ),
                         const SizedBox(height: AppSpacing.sm),
                         _SettingsCard(
+                          projectStyle: true,
                           child: _ActionTile(
                             icon: LucideIcons.users,
                             iconColor: colors.accent,
@@ -309,9 +331,13 @@ class _ManagementBody extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(height: AppSpacing.mdLg),
-                      _SettingsSectionLabel(text: tr(context, 'Управление')),
+                      _SettingsSectionLabel(
+                        text: tr(context, 'Управление'),
+                        projectStyle: isProject,
+                      ),
                       const SizedBox(height: AppSpacing.sm),
                       _SettingsCard(
+                        projectStyle: isProject,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -352,6 +378,8 @@ class _ManagementBody extends StatelessWidget {
                                     },
                             ),
                             Divider(
+                              indent: isProject ? 62 : 0,
+                              endIndent: isProject ? AppSpacing.md : 0,
                               height: 1,
                               thickness: 1,
                               color: dividerColor,
@@ -488,6 +516,7 @@ class _SpaceFields extends StatefulWidget {
 
 class _SpaceFieldsState extends State<_SpaceFields> {
   late final _name = TextEditingController(text: widget.space.name);
+  final _nameFocus = FocusNode();
   late final _code = TextEditingController(text: widget.space.code ?? '');
   late final _description = TextEditingController(
     text: widget.space.description ?? '',
@@ -506,6 +535,7 @@ class _SpaceFieldsState extends State<_SpaceFields> {
   @override
   void dispose() {
     _name.dispose();
+    _nameFocus.dispose();
     _code.dispose();
     _description.dispose();
     _color.dispose();
@@ -514,214 +544,252 @@ class _SpaceFieldsState extends State<_SpaceFields> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      AppFormField(
-        label: tr(context, 'Название'),
-        child: TextField(
-          key: const Key('project_settings_name'),
-          textInputAction: TextInputAction.next,
-          controller: _name,
-          enabled: !widget.saving,
-          decoration: InputDecoration(errorText: trn(context, _error)),
-        ),
-      ),
-      if (widget.kind == SpaceKind.project) ...[
-        const SizedBox(height: 16),
-        AppFormField(
-          label: tr(context, 'Код проекта'),
-          child: TextField(
-            key: const Key('project_settings_code'),
-            controller: _code,
-            enabled: !widget.saving,
-          ),
-        ),
-        const SizedBox(height: 16),
-        AppFormField(
-          label: tr(context, 'Описание · необязательно'),
-          child: TextField(
-            controller: _description,
-            enabled: !widget.saving,
-            minLines: 2,
-            maxLines: 5,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppColors.of(context).subtleSurface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? AppColors.of(context).border
-                  : const Color(0xFFE8EAF0),
+  Widget build(BuildContext context) {
+    final isProject = widget.kind == SpaceKind.project;
+    final colors = AppColors.of(context);
+    final theme = Theme.of(context);
+    final name = TextField(
+      key: const Key('project_settings_name'),
+      textInputAction: TextInputAction.next,
+      controller: _name,
+      focusNode: _nameFocus,
+      enabled: !widget.saving,
+      style: isProject ? AppTypography.body(context) : null,
+      decoration: InputDecoration(errorText: trn(context, _error)),
+      scrollPadding: const EdgeInsets.all(AppSpacing.lg),
+    );
+    final canSave = !widget.saving && !_pickingLogo && !_pickingCover;
+    final saveLabel = tr(context, widget.saving ? 'Сохранение…' : 'Сохранить');
+
+    if (isProject) {
+      const border = OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(22)),
+        borderSide: BorderSide.none,
+      );
+      return Column(
+        children: [
+          _SettingsCard(
+            projectStyle: true,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Theme(
+                    data: theme.copyWith(
+                      inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+                        filled: false,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        constraints: const BoxConstraints(minHeight: 44),
+                        border: border,
+                        enabledBorder: border,
+                        disabledBorder: border,
+                        focusedBorder: border,
+                        errorBorder: border.copyWith(
+                          borderSide: BorderSide(color: colors.error),
+                        ),
+                        focusedErrorBorder: border.copyWith(
+                          borderSide: BorderSide(color: colors.error, width: 2),
+                        ),
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        _ProjectFieldLabel(
+                          label: tr(context, 'Название'),
+                          child: name,
+                        ),
+                        const SizedBox(height: AppSpacing.smMd),
+                        _ProjectFieldLabel(
+                          label: tr(context, 'Код проекта'),
+                          child: TextField(
+                            key: const Key('project_settings_code'),
+                            controller: _code,
+                            style: AppTypography.body(context),
+                            enabled: !widget.saving,
+                            textInputAction: TextInputAction.next,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.smMd),
+                        _ProjectFieldLabel(
+                          label: tr(context, 'Описание · необязательно'),
+                          child: TextField(
+                            key: const Key('project_settings_description'),
+                            controller: _description,
+                            style: AppTypography.body(context),
+                            enabled: !widget.saving,
+                            minLines: 2,
+                            maxLines: 5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.smMd),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const _ProjectPinIcon(),
+                    value: _pinned,
+                    activeTrackColor: colors.accent,
+                    title: Text(tr(context, 'Закрепить проект')),
+                    subtitle: Text(tr(context, 'Показывать в начале списка')),
+                    onChanged: widget.saving
+                        ? null
+                        : (value) => setState(() => _pinned = value),
+                  ),
+                ],
+              ),
             ),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.of(context).outgoingMessage,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  LucideIcons.pin,
-                  size: 17,
-                  color: AppColors.of(context).accent,
-                ),
+          const SizedBox(height: AppSpacing.smMd),
+          _SettingsCard(
+            projectStyle: true,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: ProjectCoverPicker(
+                expandedPresets: true,
+                url: _coverChanged
+                    ? projectCoverPreview(_cover)
+                    : widget.space.coverUrl,
+                onChanged: (value) => setState(() {
+                  _coverChanged = true;
+                  _cover = value;
+                }),
+                onPicking: (value) => setState(() => _pickingCover = value),
+                enabled: !widget.saving,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      tr(context, 'Закрепить проект'),
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.of(context).ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      tr(context, 'Показывать в начале списка'),
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: AppColors.of(context).muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Switch.adaptive(
-                value: _pinned,
-                activeTrackColor: AppColors.accent,
-                onChanged: widget.saving
-                    ? null
-                    : (value) => setState(() => _pinned = value),
-              ),
-            ],
+            ),
           ),
-        ),
-      ] else ...[
-        const SizedBox(height: 16),
-        AppFormField(
-          label: tr(context, 'Цвет'),
-          child: AppColorPicker(
-            value: _color.text,
-            enabled: !widget.saving,
-            onChanged: (value) => setState(() => _color.text = value),
+          const SizedBox(height: AppSpacing.md),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const Key('project_settings_save'),
+                onPressed: canSave ? _save : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.accent,
+                  foregroundColor: colors.onAccent,
+                  shape: const StadiumBorder(),
+                ),
+                child: Text(saveLabel),
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        Row(
+        ],
+      );
+    }
+
+    return _SettingsCard(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: TextButton.icon(
-                onPressed: widget.saving || _pickingLogo ? null : _pickLogo,
-                icon: const Icon(
-                  LucideIcons.image,
-                  size: AppIconSizes.standard,
+            AppFormField(label: tr(context, 'Название'), child: name),
+            const SizedBox(height: 16),
+            AppFormField(
+              label: tr(context, 'Цвет'),
+              child: AppColorPicker(
+                value: _color.text,
+                enabled: !widget.saving,
+                onChanged: (value) => setState(() => _color.text = value),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    onPressed: widget.saving || _pickingLogo ? null : _pickLogo,
+                    icon: const Icon(
+                      LucideIcons.image,
+                      size: AppIconSizes.standard,
+                    ),
+                    label: Text(
+                      _pickingLogo
+                          ? tr(context, 'Загрузка…')
+                          : _logo.text.isEmpty
+                          ? tr(context, 'Добавить логотип')
+                          : tr(context, 'Заменить логотип'),
+                    ),
+                  ),
                 ),
-                label: Text(
-                  _pickingLogo
-                      ? tr(context, 'Загрузка…')
-                      : _logo.text.isEmpty
-                      ? tr(context, 'Добавить логотип')
-                      : tr(context, 'Заменить логотип'),
+                if (_logo.text.isNotEmpty || _pickingLogo)
+                  IconButton(
+                    tooltip: _pickingLogo
+                        ? tr(context, 'Отменить загрузку')
+                        : tr(context, 'Убрать логотип'),
+                    onPressed: widget.saving
+                        ? null
+                        : () => setState(() {
+                            _logoRequest++;
+                            if (_pickingLogo) {
+                              _pickingLogo = false;
+                            } else {
+                              _logo.clear();
+                            }
+                          }),
+                    icon: const Icon(
+                      LucideIcons.x,
+                      size: AppIconSizes.standard,
+                    ),
+                  ),
+              ],
+            ),
+            if (_error != null)
+              Text(tr(context, _error!), style: TextStyle(color: colors.error)),
+            const SizedBox(height: AppSpacing.mdLg),
+            AppFormButton(
+              key: const Key('project_settings_save'),
+              onPressed: canSave ? _save : null,
+              child: Text(
+                saveLabel,
+                style: AppTypography.body(context)?.copyWith(
+                  color: theme.colorScheme.onPrimary,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-            if (_logo.text.isNotEmpty || _pickingLogo)
-              IconButton(
-                tooltip: _pickingLogo
-                    ? tr(context, 'Отменить загрузку')
-                    : tr(context, 'Убрать логотип'),
-                onPressed: widget.saving
-                    ? null
-                    : () => setState(() {
-                        _logoRequest++;
-                        if (_pickingLogo) {
-                          _pickingLogo = false;
-                        } else {
-                          _logo.clear();
-                        }
-                      }),
-                icon: const Icon(LucideIcons.x, size: AppIconSizes.standard),
-              ),
           ],
         ),
-      ],
-      if (widget.kind == SpaceKind.project) ...[
-        const SizedBox(height: 16),
-        ProjectCoverPicker(
-          url: _coverChanged
-              ? projectCoverPreview(_cover)
-              : widget.space.coverUrl,
-          onChanged: (value) => setState(() {
-            _coverChanged = true;
-            _cover = value;
-          }),
-          onPicking: (value) => setState(() => _pickingCover = value),
-          enabled: !widget.saving,
-        ),
-      ],
-      if (_error != null)
-        Text(
-          tr(context, _error!),
-          style: TextStyle(color: AppColors.of(context).error),
-        ),
-      const SizedBox(height: 20),
-      AppFormButton(
-        key: const Key('project_settings_save'),
-        onPressed: widget.saving || _pickingLogo || _pickingCover
-            ? null
-            : () async {
-                if (_name.text.trim().isEmpty) {
-                  setState(() => _error = 'Введите название');
-                  return;
-                }
-                if (widget.kind == SpaceKind.workspace &&
-                    !RegExp(
-                      r'^#[0-9a-fA-F]{6}$',
-                    ).hasMatch(_color.text.trim())) {
-                  setState(() => _error = 'Укажите цвет в формате #RRGGBB');
-                  return;
-                }
-                setState(() => _error = null);
-                await widget.onSave({
-                  'name': _name.text.trim(),
-                  if (widget.kind == SpaceKind.project) ...{
-                    'code': _code.text.trim(),
-                    'description': _description.text.trim(),
-                    'isPinned': _pinned,
-                    if (_coverChanged) 'cover': _cover,
-                  },
-                  if (widget.kind == SpaceKind.workspace) ...{
-                    'color': _color.text.trim(),
-                    if (_logo.text != (widget.space.logoUrl ?? ''))
-                      'logoUrl': _logo.text.isEmpty ? null : _logo.text,
-                  },
-                });
-              },
-        child: Text(
-          widget.saving ? tr(context, 'Сохранение…') : tr(context, 'Сохранить'),
-          style: AppTypography.body(context)?.copyWith(
-            color: Theme.of(context).colorScheme.onPrimary,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
       ),
-    ],
-  );
+    );
+  }
+
+  Future<void> _save() async {
+    if (_name.text.trim().isEmpty) {
+      setState(() => _error = 'Введите название');
+      if (widget.kind == SpaceKind.project) _nameFocus.requestFocus();
+      return;
+    }
+    if (widget.kind == SpaceKind.workspace &&
+        !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(_color.text.trim())) {
+      setState(() => _error = 'Укажите цвет в формате #RRGGBB');
+      return;
+    }
+    setState(() => _error = null);
+    await widget.onSave({
+      'name': _name.text.trim(),
+      if (widget.kind == SpaceKind.project) ...{
+        'code': _code.text.trim(),
+        'description': _description.text.trim(),
+        'isPinned': _pinned,
+        if (_coverChanged) 'cover': _cover,
+      },
+      if (widget.kind == SpaceKind.workspace) ...{
+        'color': _color.text.trim(),
+        if (_logo.text != (widget.space.logoUrl ?? ''))
+          'logoUrl': _logo.text.isEmpty ? null : _logo.text,
+      },
+    });
+  }
+
   Future<void> _pickLogo() async {
     final request = ++_logoRequest;
     setState(() {
@@ -774,10 +842,156 @@ class _SpaceFieldsState extends State<_SpaceFields> {
   }
 }
 
+class _ProjectSettingsBar extends StatelessWidget
+    implements PreferredSizeWidget {
+  const _ProjectSettingsBar();
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final reduceTransparency =
+        MediaQuery.highContrastOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
+    return AppBar(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+      leadingWidth: AppSpacing.touchTarget + AppSpacing.md,
+      leading: Padding(
+        padding: const EdgeInsetsDirectional.only(start: AppSpacing.md),
+        child: Center(
+          child: IconButton(
+            tooltip: tr(context, 'Назад'),
+            onPressed: () => Navigator.of(context).maybePop(),
+            style: IconButton.styleFrom(
+              backgroundColor: colors.quietSurface,
+              foregroundColor: colors.ink,
+              side: BorderSide(color: colors.border),
+              minimumSize: const Size.square(AppSpacing.touchTarget),
+            ),
+            icon: const Icon(LucideIcons.chevronLeft, size: 22),
+          ),
+        ),
+      ),
+      flexibleSpace: ClipRect(
+        child: BackdropFilter(
+          enabled: !reduceTransparency,
+          filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: ColoredBox(
+            color: colors.chatCanvas.withValues(
+              alpha: reduceTransparency ? 1 : 0.78,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectSettingsHeading extends StatelessWidget {
+  const _ProjectSettingsHeading({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  tr(context, 'Настройки проекта'),
+                  style: AppTypography.pageTitle(context)?.copyWith(
+                    fontSize: 32,
+                    height: 1.12,
+                    letterSpacing: -0.9,
+                    color: colors.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                name,
+                style: AppTypography.body(context)?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectFieldLabel extends StatelessWidget {
+  const _ProjectFieldLabel({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(
+              start: AppSpacing.xs,
+              bottom: AppSpacing.xs,
+            ),
+            child: Text(
+              label,
+              style: AppTypography.body(
+                context,
+              )?.copyWith(color: colors.ink, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        AppComposerSurface(
+          child: Semantics(label: label, child: child),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProjectPinIcon extends StatelessWidget {
+  const _ProjectPinIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.outgoingMessage,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: SizedBox.square(
+        dimension: AppSpacing.lg + AppSpacing.smMd,
+        child: Icon(LucideIcons.pin, size: 18, color: colors.accent),
+      ),
+    );
+  }
+}
+
 class _SettingsSectionLabel extends StatelessWidget {
-  const _SettingsSectionLabel({required this.text});
+  const _SettingsSectionLabel({required this.text, this.projectStyle = false});
 
   final String text;
+  final bool projectStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -787,15 +1001,28 @@ class _SettingsSectionLabel extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 600),
         child: Padding(
           padding: const EdgeInsets.only(left: 4),
-          child: Text(
-            text.toUpperCase(),
-            style: GoogleFonts.inter(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.65,
-              color: colors.muted,
-            ),
-          ),
+          child: projectStyle
+              ? SizedBox(
+                  width: double.infinity,
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      text,
+                      style: AppTypography.title(context)?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                )
+              : Text(
+                  text.toUpperCase(),
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.65,
+                    color: colors.muted,
+                  ),
+                ),
         ),
       ),
     );
@@ -803,21 +1030,41 @@ class _SettingsSectionLabel extends StatelessWidget {
 }
 
 class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.child});
+  const _SettingsCard({required this.child, this.projectStyle = false});
 
   final Widget child;
+  final bool projectStyle;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final radius = BorderRadius.circular(
+      projectStyle ? AppSpacing.lg : AppRadius.lg,
+    );
+    if (projectStyle) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: SizedBox(
+            width: double.infinity,
+            child: Material(
+              color: isDark ? colors.subtleSurface : colors.canvas,
+              borderRadius: radius,
+              clipBehavior: Clip.antiAlias,
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 600),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: isDark ? colors.subtleSurface : DashboardSurface.background,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
+            borderRadius: radius,
             border: Border.all(
               color: isDark ? colors.border : DashboardSurface.border,
             ),
@@ -825,7 +1072,7 @@ class _SettingsCard extends StatelessWidget {
           ),
           child: Material(
             type: MaterialType.transparency,
-            borderRadius: BorderRadius.circular(AppRadius.lg),
+            borderRadius: radius,
             clipBehavior: Clip.antiAlias,
             child: child,
           ),

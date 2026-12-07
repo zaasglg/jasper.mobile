@@ -1,3 +1,4 @@
+import '../../../../core/di/service_locator.dart';
 import '../../data/chat_list_changes.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../messenger_list_strings.dart';
@@ -7,6 +8,7 @@ import '../channel_members_strings.dart';
 import '../../domain/repositories/channel_image_repository.dart';
 import '../channel_photo_strings.dart';
 import 'channel_info_sheet.dart';
+import 'contact_block_confirmation.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -44,11 +46,19 @@ class ConversationMenuButton extends StatefulWidget {
 class _ConversationMenuButtonState extends State<ConversationMenuButton> {
   bool _busy = false;
   bool _loadingMembers = false;
+  bool _loadingBlock = false;
+
+  bool get _supportsContactBlock =>
+      widget.repository is ContactBlockRepository &&
+      !widget.conversation.isChannel &&
+      widget.conversation.threadId.startsWith('dm:') &&
+      widget.conversation.id.isNotEmpty;
+
   @override
   Widget build(BuildContext context) => AppActionMenuButton<String>(
     title: widget.conversation.title,
     tooltip: tr(context, "Действия: {p0}", {'p0': widget.conversation.title}),
-    enabled: !_busy,
+    enabled: !_busy && !_loadingBlock,
     groups: widget.conversation.isChannel
         ? [
             [
@@ -109,51 +119,88 @@ class _ConversationMenuButtonState extends State<ConversationMenuButton> {
                 ),
             ],
           ]
-        : [
-            [
-              if (widget.onOpen != null)
-                AppMenuAction(
-                  value: 'open',
-                  label: tr(context, 'Открыть переписку'),
-                  icon: LucideIcons.messageCircle,
-                ),
-              if (widget.repository is ChatInteractionRepository)
-                AppMenuAction(
-                  value: 'storage',
-                  label: tr(context, 'Кладовка'),
-                  icon: LucideIcons.archive,
-                ),
-            ],
-            [
-              if (widget.repository is ChatThreadActionsRepository)
-                AppMenuAction(
-                  value: 'clear',
-                  label: tr(context, 'Очистить переписку'),
-                  icon: LucideIcons.eraser,
-                  destructive: true,
-                ),
-              if (widget.repository is ChatThreadActionsRepository)
-                AppMenuAction(
-                  value: 'delete_chat',
-                  label: MessengerListStrings.of(context).deleteChat,
-                  icon: LucideIcons.trash2,
-                  destructive: true,
-                ),
-            ],
-          ],
+        : _directGroups(),
+    loadGroups: _supportsContactBlock ? _loadDirectGroups : null,
     onSelected: _action,
-    child: _loadingMembers
+    child: _loadingMembers || _loadingBlock
         ? const SizedBox.square(
             dimension: 18,
             child: CircularProgressIndicator(strokeWidth: 2),
           )
         : null,
   );
+  List<List<AppMenuAction<String>>> _directGroups({bool? blockedByMe}) => [
+    [
+      if (widget.onOpen != null)
+        AppMenuAction(
+          value: 'open',
+          label: tr(context, 'Открыть переписку'),
+          icon: LucideIcons.messageCircle,
+        ),
+      if (widget.repository is ChatInteractionRepository)
+        AppMenuAction(
+          value: 'storage',
+          label: tr(context, 'Кладовка'),
+          icon: LucideIcons.archive,
+        ),
+    ],
+    [
+      if (widget.repository is ChatThreadActionsRepository)
+        AppMenuAction(
+          value: 'clear',
+          label: tr(context, 'Очистить переписку'),
+          icon: LucideIcons.eraser,
+          destructive: true,
+        ),
+      if (widget.repository is ChatThreadActionsRepository)
+        AppMenuAction(
+          value: 'delete_chat',
+          label: MessengerListStrings.of(context).deleteChat,
+          icon: LucideIcons.trash2,
+          destructive: true,
+        ),
+    ],
+    if (blockedByMe != null)
+      [
+        AppMenuAction(
+          value: blockedByMe ? 'unblock_contact' : 'block_contact',
+          label: tr(
+            context,
+            blockedByMe ? 'Разблокировать контакт' : 'Заблокировать контакт',
+          ),
+          icon: blockedByMe ? LucideIcons.lockOpen : LucideIcons.ban,
+          destructive: !blockedByMe,
+        ),
+      ],
+  ];
+
+  Future<List<List<AppMenuAction<String>>>?> _loadDirectGroups() async {
+    if (_busy || _loadingBlock) return null;
+    setState(() => _loadingBlock = true);
+    final item = widget.conversation;
+    final repository = widget.repository as ContactBlockRepository;
+    try {
+      final status = await repository.contactBlock(item.id);
+      if (!mounted || widget.conversation.threadId != item.threadId) {
+        return null;
+      }
+      return _directGroups(blockedByMe: status.blockedByMe);
+    } on ChatException {
+      return mounted ? _directGroups() : null;
+    } finally {
+      if (mounted) setState(() => _loadingBlock = false);
+    }
+  }
+
   Future<void> _action(String action) async {
-    if (_busy) return;
+    if (_busy || _loadingBlock) return;
     setState(() => _busy = true);
     final item = widget.conversation;
-    final repository = widget.repository;
+    final workspaceId = item.isChannel ? item.workspaceId : null;
+    final scoped = workspaceId != null && sl.isRegistered<OpenWorkspaceChat>()
+        ? sl<OpenWorkspaceChat>()(workspaceId)
+        : null;
+    final repository = scoped?.$1 ?? widget.repository;
     try {
       if (action == 'archive') {
         await (repository as ChannelArchiveRepository).setChannelArchived(
@@ -192,7 +239,16 @@ class _ConversationMenuButtonState extends State<ConversationMenuButton> {
         return;
       }
       bool changed = false;
-      if (action == 'delete_chat') {
+      if (action == 'block_contact' || action == 'unblock_contact') {
+        final blocked = action == 'block_contact';
+        if (blocked && !await confirmContactBlock(context)) return;
+        if (!mounted || widget.conversation.threadId != item.threadId) return;
+        await (repository as ContactBlockRepository).setContactBlock(
+          item.id,
+          blocked,
+        );
+        notifyChatListChanges();
+      } else if (action == 'delete_chat') {
         final strings = MessengerListStrings.of(context);
         if (await showAppConfirmation(
           context,
@@ -333,6 +389,7 @@ class _ConversationMenuButtonState extends State<ConversationMenuButton> {
         );
       }
     } finally {
+      await scoped?.$2();
       if (mounted) {
         setState(() {
           _busy = false;

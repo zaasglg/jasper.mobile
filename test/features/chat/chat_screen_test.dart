@@ -64,7 +64,17 @@ void main() {
 
     expect(find.byType(DashboardAppBar), findsOneWidget);
     expect(find.byKey(const Key('dashboard-ai-icon')), findsOneWidget);
-    expect(find.text('Цифровизация'), findsOneWidget);
+    expect(find.text('Цифровизация'), findsWidgets);
+    final channelWorkspace = find.byKey(const ValueKey('channel-workspace-1'));
+    final workspace =
+        tester.element(find.byType(ChatScreen)).read<WorkspaceCubit>()
+            as _Workspace;
+    workspace.selectOnlyFirst();
+    await tester.pumpAndSettle();
+    expect(channelWorkspace, findsNothing);
+    workspace.selectBoth();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(channelWorkspace).data, 'Цифровизация');
     expect(find.text('JOSPAR.ME'), findsNothing);
     expect(find.byKey(const Key('messenger-search')), findsNothing);
     expect(find.byType(FloatingActionButton), findsNothing);
@@ -120,6 +130,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('channel-expand-1')));
     await tester.pumpAndSettle();
     expect(find.text('Дизайн продукта'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('channel-workspace-design')),
+      findsOneWidget,
+    );
     final chatContext = tester.element(find.byType(ChatScreen));
     await chatContext.read<ChatCubit>().load(silent: true);
     await tester.pumpAndSettle();
@@ -128,6 +142,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Дизайн продукта'), findsNothing);
     expect(find.text('Анна: План на сегодня согласован'), findsOneWidget);
+    final salesWorkspace = tester.widget<Text>(
+      find.byKey(const ValueKey('channel-workspace-sales')),
+    );
+    expect(salesWorkspace.data, 'Отдел проектирования и разработки продуктов');
+    expect(salesWorkspace.overflow, TextOverflow.ellipsis);
     expect(find.byKey(const Key('messenger-section-channels')), findsOneWidget);
     await tester.tap(find.byKey(const Key('messenger-section-channels')));
     await tester.pumpAndSettle();
@@ -155,10 +174,23 @@ class _Workspace extends Cubit<WorkspaceState> implements WorkspaceCubit {
   _Workspace()
     : super(
         const WorkspaceLoaded(
-          workspaces: [WorkspaceModel(id: 'w', name: 'Цифровизация')],
+          workspaces: [
+            WorkspaceModel(id: 'w', name: 'Цифровизация'),
+            WorkspaceModel(
+              id: 'w2',
+              name: 'Отдел проектирования и разработки продуктов',
+            ),
+          ],
+          selectedIds: {'w', 'w2'},
           selected: WorkspaceModel(id: 'w', name: 'Цифровизация'),
         ),
       );
+
+  void selectOnlyFirst() =>
+      emit((state as WorkspaceLoaded).copyWith(selectedIds: {'w'}));
+
+  void selectBoth() =>
+      emit((state as WorkspaceLoaded).copyWith(selectedIds: {'w', 'w2'}));
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -183,12 +215,14 @@ class _FakeChatRepository implements ChatRepository {
       id: '1',
       threadId: '1',
       title: 'общий',
+      workspaceId: 'w',
       isChannel: true,
     ),
     ChatConversationModel(
       id: 'design',
       threadId: 'design',
       title: 'Дизайн продукта',
+      workspaceId: 'w',
       isChannel: true,
       parentId: '1',
     ),
@@ -196,6 +230,7 @@ class _FakeChatRepository implements ChatRepository {
       id: 'sales',
       threadId: 'sales',
       title: 'Команда продаж',
+      workspaceId: 'w2',
       isChannel: true,
       lastMessage: ChatMessagePreviewModel(
         text: 'План на сегодня согласован',

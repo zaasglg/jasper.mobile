@@ -578,20 +578,63 @@ class ChatRepositoryImpl
         data: {'memberIds': userIds},
       );
 
+  Future<List<String>> _messengerWorkspaceIds() async {
+    final scoped = _scopedWorkspaceId;
+    if (scoped != null) return [scoped];
+    final (primary, scope) = await (
+      _workspaceStorage.read(),
+      _workspaceStorage.readScope(),
+    ).wait;
+    if (primary == null || primary.isEmpty) return [];
+    if (scope == null) return [primary];
+    if (scope.isNotEmpty) return scope;
+    final response = await _dio.get<dynamic>('workspaces');
+    return [
+      for (final workspace in _items(response.data).whereType<Map>())
+        if (workspace['id'] is String && workspace['canUseMessenger'] != false)
+          workspace['id'] as String,
+    ];
+  }
+
   @override
-  Future<List<ChatConversationModel>> getConversations() async {
-    final workspaceId = _scopedWorkspaceId ?? await _workspaceStorage.read();
-    if (workspaceId == null || workspaceId.isEmpty) {
-      return _getDirectConversations();
+  Future<List<ChatConversationModel>> getConversations() =>
+      _getConversationsFor(_messengerWorkspaceIds());
+
+  Future<List<ChatConversationModel>> _getConversationsFor(
+    Future<List<String>> workspaceIds,
+  ) async {
+    try {
+      final currentUser = _currentUserId();
+      final results = await Future.wait([
+        workspaceIds.then((ids) async {
+          final groups = await Future.wait(
+            ids.map((id) => _getWorkspaceChannels(id, currentUser)),
+          );
+          return groups.expand((group) => group).toList();
+        }),
+        currentUser.then(_getDirectConversations),
+      ]);
+      return results.expand((group) => group).toList();
+    } on DioException catch (error) {
+      throw _chatError(error, 'Не удалось загрузить чаты.');
     }
-    return getWorkspaceConversations(workspaceId);
   }
 
   @override
   Future<List<ChatConversationModel>> getChannels({
     required bool archived,
   }) async {
-    final workspaceId = await _workspaceId();
+    final ids = await _messengerWorkspaceIds();
+    final groups = await Future.wait(
+      ids.map((id) => _getChannelList(id, archived: archived)),
+    );
+    return groups.expand((group) => group).toList();
+  }
+
+  Future<List<ChatConversationModel>> _getChannelList(
+    String workspaceId, {
+    required bool archived,
+  }) async {
     try {
       final result = await _dio.get<dynamic>(
         archived ? 'channels/archived' : 'channels',
@@ -606,6 +649,10 @@ class ChatRepositoryImpl
           }),
       ];
     } on DioException catch (error) {
+      if (error.response?.statusCode == 403 ||
+          error.response?.statusCode == 404) {
+        return [];
+      }
       throw _chatError(error, 'Не удалось загрузить каналы.');
     }
   }
@@ -635,6 +682,11 @@ class ChatRepositoryImpl
   @override
   Future<List<ChatConversationModel>> getWorkspaceConversations(
     String workspaceId,
+  ) => _getConversationsFor(Future.value([workspaceId]));
+
+  Future<List<ChatConversationModel>> _getWorkspaceChannels(
+    String workspaceId,
+    Future<String> currentUser,
   ) async {
     _checkImageSession();
     final imageRevision = _writeRevision, imageSession = _imageSession;
@@ -652,8 +704,7 @@ class ChatRepositoryImpl
           options: options,
         ),
       ]);
-      final currentUserId = await _currentUserId();
-      final directConversations = await _getDirectConversations(currentUserId);
+      final currentUserId = await currentUser;
       final channels = _items(responses[0].data);
       final threads = _items(responses[1].data)
           .whereType<Map>()
@@ -717,13 +768,12 @@ class ChatRepositoryImpl
                   ),
                 );
         }),
-        ...directConversations,
       ];
       return result.where((item) => item.id.isNotEmpty).toList(growable: false);
     } on DioException catch (error) {
       if (error.response?.statusCode == 403 ||
           error.response?.statusCode == 404) {
-        return _getDirectConversations();
+        return [];
       }
       throw _chatError(error, 'Не удалось загрузить чаты.');
     }
@@ -1001,6 +1051,7 @@ class ChatRepositoryImpl
         'items',
         'channels',
         'members',
+        'workspaces',
         'users',
         'threads',
         'messages',
@@ -1013,6 +1064,7 @@ class ChatRepositoryImpl
             'items',
             'channels',
             'members',
+            'workspaces',
             'users',
             'threads',
             'messages',

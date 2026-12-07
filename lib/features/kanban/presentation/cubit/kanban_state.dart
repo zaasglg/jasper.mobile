@@ -5,6 +5,11 @@ import '../../../tasks/domain/entities/kanban_column_model.dart';
 import '../../domain/entities/project_task_filters.dart';
 import '../../domain/utils/kanban_utils.dart';
 
+extension KanbanTaskPin on ProjectTaskModel {
+  bool get isPinnedInKanban =>
+      detail?.unknownDetailFields['columnPinned'] == true;
+}
+
 enum KanbanStatus { initial, loading, success, failure }
 
 class KanbanState extends Equatable {
@@ -45,7 +50,7 @@ class KanbanState extends Equatable {
     final grouped = groupKanbanTasks(columns, tasks);
     final values =
         grouped[column.statusMap.toUpperCase()] ?? const <ProjectTaskModel>[];
-    return values
+    final visible = values
         .where(
           (task) =>
               (query.isEmpty ||
@@ -56,6 +61,10 @@ class KanbanState extends Equatable {
               filters.matches(task, now, userId),
         )
         .toList(growable: false);
+    return [
+      ...visible.where((task) => task.isPinnedInKanban),
+      ...visible.where((task) => !task.isPinnedInKanban),
+    ];
   }
 
   bool exceedsWip(KanbanColumnModel column) {

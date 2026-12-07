@@ -4,12 +4,27 @@ import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:video_player/video_player.dart';
 import '../../../../core/theme/app_theme.dart';
 
+enum VideoNoteHoldAction { holding, release, cancel }
+
 class VideoNoteCapture extends StatefulWidget {
-  const VideoNoteCapture({super.key, required this.onSend});
+  const VideoNoteCapture({
+    super.key,
+    required this.onSend,
+    this.maxFileBytes,
+    this.holdAction,
+    this.onClose,
+    this.quickTap = false,
+  });
+
+  final ValueListenable<VideoNoteHoldAction>? holdAction;
+  final VoidCallback? onClose;
+  final bool quickTap;
+  final int? maxFileBytes;
   final Future<bool> Function(String path, int seconds) onSend;
   @override
   State<VideoNoteCapture> createState() => _VideoNoteCaptureState();
@@ -28,12 +43,15 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
   bool _recording = false;
   bool _busy = true;
   bool _sending = false;
+  bool _startedByHold = false;
+  bool _startedByTap = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.holdAction?.addListener(_handleHold);
     _initialize();
   }
 
@@ -48,6 +66,7 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
     CameraController? controller;
     try {
       if (_cameras.isEmpty) _cameras = await availableCameras();
+      if (!mounted || generation != _generation) return;
       if (_cameras.isEmpty) {
         throw CameraException('NoCamera', 'Камера недоступна');
       }
@@ -80,7 +99,72 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
         );
       }
     } finally {
-      if (mounted && generation == _generation) setState(() => _busy = false);
+      if (mounted && generation == _generation) {
+        setState(() => _busy = false);
+        if (widget.quickTap && !_startedByTap && _camera != null) {
+          _startedByTap = true;
+          _start();
+        } else {
+          _handleHold();
+        }
+      }
+    }
+  }
+
+  void _close() {
+    final onClose = widget.onClose;
+    if (onClose != null) {
+      onClose();
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  void _requestClose() {
+    if (_sending) return;
+    if (_recording && !_busy) {
+      _stop(discard: true);
+    } else {
+      _close();
+    }
+  }
+
+  void _handleHold() {
+    if (_sending) return;
+    if (_busy) {
+      if (widget.holdAction?.value == VideoNoteHoldAction.cancel &&
+          !_startedByHold &&
+          !_recording &&
+          _draft == null) {
+        _close();
+      }
+      return;
+    }
+    switch (widget.holdAction?.value) {
+      case VideoNoteHoldAction.holding:
+        if (_camera != null &&
+            !_recording &&
+            _draft == null &&
+            !_startedByHold) {
+          _startedByHold = true;
+          _start();
+        }
+      case VideoNoteHoldAction.release:
+        if (!_startedByHold) return;
+        if (_recording) {
+          _stop(sendImmediately: true);
+        } else if (_draft != null) {
+          _startedByHold = false;
+          _send();
+        }
+      case VideoNoteHoldAction.cancel:
+        if (_recording) {
+          _stop(discard: true);
+        } else {
+          _close();
+        }
+      case null:
+        break;
     }
   }
 
@@ -100,6 +184,7 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
   }
 
   Future<void> _suspend() async {
+    _startedByHold = false;
     if (_recording) await _stop();
     final camera = _camera;
     _camera = null;
@@ -135,11 +220,19 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        if (widget.holdAction?.value != VideoNoteHoldAction.holding) {
+          _handleHold();
+        }
+      }
     }
   }
 
-  Future<void> _stop() async {
+  Future<void> _stop({
+    bool sendImmediately = false,
+    bool discard = false,
+  }) async {
     if (_busy || !_recording || _camera == null) return;
     setState(() => _busy = true);
     _timer?.cancel();
@@ -151,14 +244,15 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
         await _delete(file);
         return;
       }
+      setState(() => _recording = false);
+      if (discard || widget.holdAction?.value == VideoNoteHoldAction.cancel) {
+        await _delete(file);
+        if (mounted) _close();
+        return;
+      }
       _draft = file;
       _seconds = _watch.elapsed.inSeconds.clamp(1, 60);
-      setState(() => _recording = false);
-      final player = VideoPlayerController.file(file);
-      _player = player;
-      await player.initialize();
-      await player.setLooping(true);
-      if (mounted) setState(() {});
+      if (!sendImmediately) await _preparePreview(file);
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -170,10 +264,37 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (!mounted) return;
+    if (widget.holdAction?.value == VideoNoteHoldAction.cancel) {
+      _close();
+    } else if (sendImmediately ||
+        (_startedByHold &&
+            widget.holdAction?.value == VideoNoteHoldAction.release)) {
+      _startedByHold = false;
+      await _send();
+      final draft = _draft;
+      if (mounted && _error != null && draft != null && _player == null) {
+        try {
+          await _preparePreview(draft);
+        } catch (_) {
+          await _player?.dispose();
+          _player = null;
+        }
+      }
+    }
+  }
+
+  Future<void> _preparePreview(File file) async {
+    final player = VideoPlayerController.file(file);
+    _player = player;
+    await player.initialize();
+    await player.setLooping(true);
+    if (mounted) setState(() {});
   }
 
   Future<void> _retake() async {
     if (_busy || _sending) return;
+    _startedByHold = false;
     setState(() => _busy = true);
     await _player?.dispose();
     _player = null;
@@ -190,12 +311,25 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
       _sending = true;
       _error = null;
     });
-    await _player?.pause();
     try {
+      await _player?.pause();
+      final maxBytes = widget.maxFileBytes;
+      if (maxBytes != null) {
+        final length = await draft.length();
+        if (!mounted) return;
+        if (length == 0 || length > maxBytes) {
+          setState(
+            () => _error = length == 0
+                ? 'Не удалось записать видео. Попробуйте ещё раз.'
+                : 'Не удалось отправить запись. Максимальный размер — 10 МБ.',
+          );
+          return;
+        }
+      }
       final sent = await widget.onSend(draft.path, _seconds);
       if (!mounted) return;
       if (sent) {
-        Navigator.pop(context);
+        _close();
       } else {
         setState(
           () => _error =
@@ -205,8 +339,9 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
     } catch (_) {
       if (mounted) {
         setState(
-          () => _error =
-              'Не удалось отправить запись. Максимальный размер — 25 МБ.',
+          () => _error = widget.maxFileBytes == null
+              ? 'Не удалось отправить запись. Максимальный размер — 25 МБ.'
+              : 'Не удалось отправить видеозаметку. Запись сохранена — повторите отправку.',
         );
       }
     } finally {
@@ -224,6 +359,7 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
   void dispose() {
     ++_generation;
     WidgetsBinding.instance.removeObserver(this);
+    widget.holdAction?.removeListener(_handleHold);
     _timer?.cancel();
     _camera?.dispose();
     _player?.dispose();
@@ -237,7 +373,10 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
     final player = _player;
     final camera = _camera;
     return PopScope(
-      canPop: !_sending,
+      canPop: widget.onClose == null && !_sending,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && widget.onClose != null) _requestClose();
+      },
       child: Scaffold(
         backgroundColor: const Color(0xFF161525),
         appBar: AppBar(
@@ -245,7 +384,7 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
           foregroundColor: Colors.white,
           title: Text(tr(context, 'Видеозаметка')),
           leading: IconButton(
-            onPressed: _sending ? null : () => Navigator.pop(context),
+            onPressed: _sending ? null : _requestClose,
             icon: const Icon(LucideIcons.x, size: AppIconSizes.standard),
           ),
         ),
@@ -255,62 +394,66 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
             child: Column(
               children: [
                 const Spacer(),
-                AspectRatio(
-                  aspectRatio: 1,
-                  child: ClipOval(
-                    child: ColoredBox(
-                      color: Colors.black,
-                      child: player?.value.isInitialized == true
-                          ? ValueListenableBuilder<VideoPlayerValue>(
-                              valueListenable: player!,
-                              builder: (_, value, _) => Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  VideoCover(controller: player),
-                                  Center(
-                                    child: IconButton.filledTonal(
-                                      onPressed: () => value.isPlaying
-                                          ? player.pause()
-                                          : player.play(),
-                                      icon: Icon(
-                                        value.isPlaying
-                                            ? LucideIcons.pause
-                                            : LucideIcons.play,
-                                        size: AppIconSizes.standard,
+                Flexible(
+                  flex: 5,
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: ClipOval(
+                      child: ColoredBox(
+                        color: Colors.black,
+                        child: player?.value.isInitialized == true
+                            ? ValueListenableBuilder<VideoPlayerValue>(
+                                valueListenable: player!,
+                                builder: (_, value, _) => Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    VideoCover(controller: player),
+                                    Center(
+                                      child: IconButton.filledTonal(
+                                        onPressed: () => value.isPlaying
+                                            ? player.pause()
+                                            : player.play(),
+                                        icon: Icon(
+                                          value.isPlaying
+                                              ? LucideIcons.pause
+                                              : LucideIcons.play,
+                                          size: AppIconSizes.standard,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : camera?.value.isInitialized == true
-                          ? LayoutBuilder(
-                              builder: (_, constraints) => FittedBox(
-                                fit: BoxFit.cover,
-                                child: SizedBox(
-                                  width: constraints.maxWidth,
-                                  height:
-                                      MediaQuery.orientationOf(context) ==
-                                          Orientation.portrait
-                                      ? constraints.maxWidth *
-                                            camera!.value.aspectRatio
-                                      : constraints.maxWidth /
-                                            camera!.value.aspectRatio,
-                                  child: CameraPreview(camera),
+                                  ],
                                 ),
+                              )
+                            : _draft == null &&
+                                  camera?.value.isInitialized == true
+                            ? LayoutBuilder(
+                                builder: (_, constraints) => FittedBox(
+                                  fit: BoxFit.cover,
+                                  child: SizedBox(
+                                    width: constraints.maxWidth,
+                                    height:
+                                        MediaQuery.orientationOf(context) ==
+                                            Orientation.portrait
+                                        ? constraints.maxWidth *
+                                              camera!.value.aspectRatio
+                                        : constraints.maxWidth /
+                                              camera!.value.aspectRatio,
+                                    child: CameraPreview(camera),
+                                  ),
+                                ),
+                              )
+                            : Center(
+                                child: _busy
+                                    ? const CircularProgressIndicator(
+                                        color: Colors.white,
+                                      )
+                                    : const Icon(
+                                        LucideIcons.cameraOff,
+                                        color: Colors.white,
+                                        size: 42,
+                                      ),
                               ),
-                            )
-                          : Center(
-                              child: _busy
-                                  ? const CircularProgressIndicator(
-                                      color: Colors.white,
-                                    )
-                                  : const Icon(
-                                      LucideIcons.cameraOff,
-                                      color: Colors.white,
-                                      size: 42,
-                                    ),
-                            ),
+                      ),
                     ),
                   ),
                 ),
@@ -325,7 +468,12 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  tr(context, 'До 60 секунд'),
+                  tr(
+                    context,
+                    widget.holdAction?.value == VideoNoteHoldAction.holding
+                        ? 'Отпустите для отправки · влево для отмены'
+                        : 'До 60 секунд',
+                  ),
                   style: TextStyle(color: Colors.white60),
                 ),
                 if (_error != null)
@@ -392,13 +540,20 @@ class _VideoNoteCaptureState extends State<VideoNoteCapture>
                               : AppColors.accent,
                           padding: const EdgeInsets.all(16),
                         ),
+                        tooltip: _recording && widget.quickTap
+                            ? tr(context, 'Отправить')
+                            : null,
                         onPressed: _recording
-                            ? _stop
+                            ? () => _stop(sendImmediately: widget.quickTap)
                             : camera == null
                             ? _initialize
                             : _start,
                         icon: Icon(
-                          _recording ? LucideIcons.square : LucideIcons.video,
+                          _recording
+                              ? (widget.quickTap
+                                    ? LucideIcons.sendHorizontal
+                                    : LucideIcons.square)
+                              : LucideIcons.video,
                           size: AppIconSizes.standard,
                         ),
                       ),

@@ -22,9 +22,11 @@ class DashboardAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.pageTitle,
     this.accountTitle,
     this.bottom,
+    this.backgroundColor,
     super.key,
   });
   final PreferredSizeWidget? bottom;
+  final Color? backgroundColor;
   final bool compact;
   final String? pageTitle;
   final String? accountTitle;
@@ -82,7 +84,7 @@ class DashboardAppBar extends StatelessWidget implements PreferredSizeWidget {
                       ),
                     ),
                   )),
-        backgroundColor: AppColors.of(context).canvas,
+        backgroundColor: backgroundColor ?? colors.canvas,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,

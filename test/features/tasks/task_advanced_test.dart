@@ -1,3 +1,4 @@
+import 'package:jospar/features/tasks/presentation/widgets/task_comment_attachment.dart';
 import 'package:jospar/core/theme/app_theme.dart';
 import 'package:jospar/features/projects/domain/entities/project_task_model.dart';
 import 'package:jospar/features/projects/data/models/project_task_dto.dart';
@@ -29,6 +30,71 @@ const attachment = TaskFileModel(
   dataUrl: 'data:application/pdf;base64,SGk=',
 );
 void main() {
+  testWidgets('sent photo shows an inline preview and opens the file', (
+    tester,
+  ) async {
+    var opened = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskCommentAttachment(
+            file: const TaskFileModel(
+              id: 'photo',
+              name: 'photo.png',
+              type: 'image/png',
+              dataUrl:
+                  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=',
+            ),
+            onOpen: () => opened = true,
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('photo.png'), findsNothing);
+    await tester.tap(find.byType(Image));
+    expect(opened, isTrue);
+  });
+
+  testWidgets(
+    'draft photo shows a thumbnail and opens or removes independently',
+    (tester) async {
+      var opened = false;
+      var removed = false;
+      const name = 'image_picker_123.png';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                height: 62,
+                child: TaskDraftAttachment(
+                  file: const TaskFileModel(
+                    id: 'photo',
+                    name: name,
+                    type: 'image/png',
+                    dataUrl:
+                        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=',
+                  ),
+                  onOpen: () => opened = true,
+                  onRemove: () => removed = true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text(name), findsNothing);
+      await tester.tap(find.byType(Image));
+      expect(opened, isTrue);
+      expect(removed, isFalse);
+      await tester.tap(find.byTooltip('Удалить вложение'));
+      expect(removed, isTrue);
+    },
+  );
+
   testWidgets(
     'description retains edited draft after failed save and retries',
     (tester) async {
@@ -107,6 +173,43 @@ void main() {
     expect(input.hitTestable(), findsOneWidget);
   });
 
+  testWidgets('empty discussion has an unfocused composer at the bottom', (
+    tester,
+  ) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final cubit = TaskDetailsCubit(_repo(_Adapter()), _Profile());
+    addTearDown(cubit.close);
+    await tester.runAsync(() => cubit.load('task'));
+    await tester.pumpWidget(
+      TaskTestApp(
+        home: BlocProvider.value(
+          value: cubit,
+          child: const TaskDetailsScreen(taskId: 'task'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(cubit.state.detail.comments, isEmpty);
+    final input = find.byKey(const Key('discussion_input'));
+    final dock = find.byKey(const Key('discussion-docked'));
+    expect(input.hitTestable(), findsOneWidget);
+    expect(tester.widget<TextField>(input).focusNode!.hasFocus, isFalse);
+    expect(tester.getBottomLeft(dock).dy, 900);
+
+    await tester.tap(input);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(input.hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomLeft(dock).dy,
+      900 - 180 / tester.view.devicePixelRatio,
+    );
+  });
+
   testWidgets(
     'comment attachments and text survive failed send and clear after retry',
     (tester) async {
@@ -128,28 +231,19 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final section = find.text('Обсуждение');
-      await tester.scrollUntilVisible(
-        section,
-        200,
-        scrollable: find
-            .descendant(
-              of: find.byType(ListView).first,
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.ensureVisible(section);
-      await tester.tap(section);
-      await tester.pumpAndSettle();
+      expect(cubit.state.detail.comments, isEmpty);
+      final dock = find.byKey(const Key('discussion-docked'));
       final attach = find.byTooltip('Прикрепить файлы к комментарию');
-      await tester.ensureVisible(attach);
       final input = find.byKey(const Key('discussion_input'));
-      final sendButton = find.byKey(const Key('discussion_send'));
+      expect(input.hitTestable(), findsOneWidget);
+      expect(tester.widget<TextField>(input).focusNode!.hasFocus, isFalse);
+      expect(tester.getBottomLeft(dock).dy, 900);
       final attachBounds = tester.getRect(attach);
-      expect(tester.getRect(input).bottom, lessThanOrEqualTo(attachBounds.top));
-      expect(tester.getCenter(sendButton).dy, attachBounds.center.dy);
-      expect(tester.getCenter(sendButton).dx, greaterThan(attachBounds.right));
+      expect(tester.getCenter(input).dx, greaterThan(attachBounds.right));
+      expect(
+        tester.getCenter(find.byKey(const Key('voice-record'))).dx,
+        greaterThan(tester.getRect(input).right),
+      );
       await tester.tap(attach);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Файлы').last);
@@ -157,33 +251,43 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(InputChip, 'report.txt'), findsOneWidget);
-      final field = find.widgetWithText(TextField, 'Написать комментарий…');
+      expect(find.text('report.txt'), findsOneWidget);
+      final field = find.widgetWithText(TextField, 'Комментарий…');
       await tester.enterText(field, 'Текст с файлом');
       adapter.fail = true;
       final send = find.byTooltip('Отправить');
       await tester.ensureVisible(send);
-      await tester.tap(send);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
+      await tester.runAsync(() async {
+        await tester.tap(send);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(field).controller!.text,
         'Текст с файлом',
       );
-      expect(find.widgetWithText(InputChip, 'report.txt'), findsOneWidget);
+      expect(find.text('report.txt'), findsOneWidget);
       adapter.fail = false;
-      await tester.tap(send);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
+      ScaffoldMessenger.of(tester.element(field)).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(send);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(field).controller!.text, isEmpty);
-      expect(find.byType(InputChip), findsNothing);
+      expect(
+        find.byKey(const Key('discussion-draft-attachments')),
+        findsNothing,
+      );
       expect(
         cubit.state.detail.comments.single.files.single.name,
         'report.txt',
+      );
+      await tester.scrollUntilVisible(
+        find.text('report.txt'),
+        150,
+        scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('report.txt'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -237,6 +341,22 @@ void main() {
       await cubit.close();
     },
   );
+  test(
+    'fresh video note can play before its storage reference is resolved',
+    () async {
+      final adapter = _Adapter()..returnStorageReference = true;
+      final repository = _repo(adapter);
+      final video = attachment.copyWith(
+        name: 'video-note-123-6s.mp4',
+        type: 'video/mp4',
+        dataUrl: 'data:video/mp4;base64,SGk=',
+      );
+      final comment = await repository.postComment('task', '', [video]);
+      expect(comment.files.single.name, video.name);
+      expect(comment.files.single.dataUrl, video.dataUrl);
+    },
+  );
+
   test(
     'comments with files use atomic endpoint, server author and IDs, no whole detail patch',
     () async {
@@ -407,6 +527,8 @@ class _Adapter implements HttpClientAdapter {
       'custom': {'keep': true},
     },
   };
+  bool returnStorageReference = false;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -425,7 +547,12 @@ class _Adapter implements HttpClientAdapter {
         'author': 'Member',
         'authorId': 'me',
         'text': (options.data as Map)['text'],
-        'files': (options.data as Map)['files'],
+        'files': returnStorageReference
+            ? [
+                for (final file in (options.data as Map)['files'] as List)
+                  {...file as Map, 'dataUrl': 'orbita-r2:stored-video'},
+              ]
+            : (options.data as Map)['files'],
       };
     }
     return ResponseBody.fromString(

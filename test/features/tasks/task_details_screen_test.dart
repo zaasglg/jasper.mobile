@@ -1,3 +1,7 @@
+import 'package:jospar/features/chat/presentation/widgets/video_note_message.dart';
+import 'package:jospar/features/chat/presentation/widgets/video_note_capture.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jospar/features/tasks/presentation/widgets/task_comment_attachment.dart';
 import 'package:jospar/features/tasks/presentation/widgets/task_checklists_editor.dart';
 import 'package:jospar/features/tasks/presentation/cubit/task_details_state.dart';
 import 'package:jospar/core/di/service_locator.dart';
@@ -21,7 +25,173 @@ import 'package:jospar/features/tasks/domain/repositories/task_details_repositor
 import 'package:jospar/features/tasks/presentation/cubit/task_details_cubit.dart';
 import 'package:jospar/features/tasks/presentation/screens/task_details_screen.dart';
 
+Future<void> _expandSection(WidgetTester tester, String title) async {
+  final section = find.byKey(ValueKey('task-section-$title'));
+  await tester.scrollUntilVisible(
+    section,
+    180,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(section);
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('discussion video hold routes release and swipe cancellation', (
+    tester,
+  ) async {
+    final cubit = TaskDetailsCubit(_DetailsRepository(), _ProfileRepository());
+    addTearDown(cubit.close);
+    await cubit.load('task-1');
+    await tester.pumpWidget(
+      TaskTestApp(
+        home: BlocProvider.value(
+          value: cubit,
+          child: const TaskDetailsScreen(taskId: 'task-1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final camera = find.byKey(const Key('discussion-video-note'));
+    final input = find.byKey(const Key('discussion_input'));
+    final send = find.byKey(const Key('discussion_send'));
+    final attach = find.byKey(const Key('discussion_attach'));
+    final microphone = find.byKey(const Key('voice-record'));
+    final actionPosition = tester.getCenter(camera);
+    expect(actionPosition.dx, greaterThan(tester.getRect(attach).right));
+    expect(actionPosition.dx, lessThan(tester.getRect(input).left));
+    final microphonePosition = tester.getCenter(microphone);
+    await tester.enterText(input, 'Черновик');
+    await tester.pump();
+    expect(camera, findsNothing);
+    expect(tester.getCenter(send), microphonePosition);
+    tester.widget<TextField>(input).focusNode!.unfocus();
+    await tester.pump();
+    expect(camera, findsOneWidget);
+    await tester.enterText(input, '');
+    tester.widget<TextField>(input).focusNode!.unfocus();
+    await tester.pump();
+    expect(send, findsNothing);
+    expect(microphone, findsOneWidget);
+    final recorder = find.byType(VideoNoteCapture);
+    final release = await tester.startGesture(tester.getCenter(camera));
+    await tester.pump(const Duration(milliseconds: 550));
+    final hold = tester.widget<VideoNoteCapture>(recorder).holdAction!;
+    expect(hold.value, VideoNoteHoldAction.holding);
+    await release.up();
+    expect(hold.value, VideoNoteHoldAction.release);
+    await tester.pump();
+    await tester.tap(find.byIcon(LucideIcons.x).hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(recorder, findsNothing);
+
+    final cancel = await tester.startGesture(tester.getCenter(camera));
+    await tester.pump(const Duration(milliseconds: 550));
+    await cancel.moveBy(const Offset(-90, 0));
+    await cancel.up();
+    expect(hold.value, VideoNoteHoldAction.cancel);
+    await tester.pumpAndSettle();
+    expect(recorder, findsNothing);
+
+    await tester.tap(camera);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(tester.widget<VideoNoteCapture>(recorder).quickTap, isTrue);
+    await tester.tap(find.byIcon(LucideIcons.x).hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(recorder, findsNothing);
+  });
+
+  testWidgets('remembers section toggles across reopening the task', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    sl.registerSingleton<SharedPreferences>(preferences);
+    addTearDown(() => sl.unregister<SharedPreferences>());
+    final cubit = TaskDetailsCubit(_DetailsRepository(), _ProfileRepository());
+    addTearDown(cubit.close);
+    await cubit.load('task-1');
+
+    Future<void> open() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        TaskTestApp(
+          home: BlocProvider.value(
+            value: cubit,
+            child: const TaskDetailsScreen(taskId: 'task-1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final description = find.text('Описание задачи');
+    final discussion = find.byKey(const Key('discussion_input'));
+    await open();
+    expect(description, findsOneWidget);
+    expect(discussion, findsOneWidget);
+    await _expandSection(tester, 'Обсуждение');
+    await open();
+    expect(discussion.hitTestable(), findsOneWidget);
+    expect(find.text('Комментариев пока нет.'), findsNothing);
+    await tester.enterText(discussion, 'Комментарий из свёрнутого обсуждения');
+    await tester.pump();
+    expect(find.byKey(const Key('discussion_send')), findsOneWidget);
+    expect(description, findsOneWidget);
+  });
+
+  testWidgets('renders compatible video notes as round players', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskCommentAttachment(
+            file: const TaskFileModel(
+              id: 'video',
+              name: 'video-note-1234-8s.mp4',
+              type: 'video/mp4',
+              dataUrl: 'data:video/mp4;base64,AA==',
+            ),
+            onOpen: () {},
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.byKey(const Key('video-note-video-note-1234-8s.mp4')),
+      findsOneWidget,
+    );
+    expect(find.text('0:08'), findsOneWidget);
+
+    const signedUrl =
+        'https://files.example.test/recording?signature=test#reference';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskCommentAttachment(
+            file: TaskFileModel.fromJson({
+              'id': 'stored-video',
+              'name': 'video-note-1796586637479-5s.mp4',
+              'size': '477184',
+              'type': 'video/mp4',
+              'url': signedUrl,
+            }),
+            onOpen: () {},
+          ),
+        ),
+      ),
+    );
+    final player = tester.widget<VideoNotePlayer>(find.byType(VideoNotePlayer));
+    expect(player.networkSource, Uri.parse(signedUrl));
+    expect(player.showPreview, isTrue);
+    expect(find.byType(ClipOval), findsOneWidget);
+    expect(find.text('0:05'), findsOneWidget);
+    expect(find.text('video-note-1796586637479-5s.mp4'), findsNothing);
+  });
+
   testWidgets('title tap validates, retries failed save, saves and cancels', (
     tester,
   ) async {
@@ -30,7 +200,7 @@ void main() {
     addTearDown(cubit.close);
     await cubit.load('task-1');
     await tester.pumpWidget(
-      MaterialApp(
+      TaskTestApp(
         theme: AppTheme.light,
         home: BlocProvider.value(
           value: cubit,
@@ -81,7 +251,7 @@ void main() {
       addTearDown(cubit.close);
       await cubit.load('task-1');
       await tester.pumpWidget(
-        MaterialApp(
+        TaskTestApp(
           home: BlocProvider.value(
             value: cubit,
             child: const TaskDetailsScreen(taskId: 'task-1'),
@@ -123,34 +293,48 @@ void main() {
     },
   );
 
-  testWidgets('short discussion fits its messages', (tester) async {
-    final cubit = TaskDetailsCubit(
-      _DiscussionRepository(commentCount: 1),
-      _ProfileRepository(),
-    );
-    addTearDown(cubit.close);
-    await cubit.load('task-1');
-    await tester.pumpWidget(
-      TaskTestApp(
-        home: BlocProvider.value(
-          value: cubit,
-          child: const TaskDetailsScreen(taskId: 'task-1'),
+  testWidgets(
+    'task opens inline discussion at the latest comment with files and history below',
+    (tester) async {
+      final cubit = TaskDetailsCubit(
+        _DiscussionRepository(commentCount: 6),
+        _ProfileRepository(),
+      );
+      addTearDown(cubit.close);
+      await cubit.load('task-1');
+      await tester.pumpWidget(
+        TaskTestApp(
+          home: BlocProvider.value(
+            value: cubit,
+            child: const TaskDetailsScreen(taskId: 'task-1'),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final messages = find.byKey(const PageStorageKey('discussion-messages'));
-    await tester.scrollUntilVisible(
-      messages,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final list = tester.state<ScrollableState>(
-      find.descendant(of: messages, matching: find.byType(Scrollable)),
-    );
-    expect(list.position.maxScrollExtent, 0);
-    expect(tester.getSize(messages).height, lessThan(150));
-  });
+      );
+      await tester.pumpAndSettle();
+      final messages = find.byKey(const PageStorageKey('discussion-messages'));
+      expect(find.byKey(const Key('open-task-discussion')), findsNothing);
+      expect(find.byKey(const Key('discussion_input')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task-section-Файлы')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('task-section-История')),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(messages);
+      await tester.pumpAndSettle();
+      expect(find.text('Сообщение 5').hitTestable(), findsOneWidget);
+      final controller = tester.widget<ListView>(messages).controller!;
+      expect(controller.position.pixels, controller.position.minScrollExtent);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('comment-bubble-own')),
+        200,
+        scrollable: find.descendant(
+          of: messages,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(find.byKey(const ValueKey('comment-bubble-own')), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'discussion places own messages right and others left by user id',
@@ -185,11 +369,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('comment-alignment-own')),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
+      final messages = find.byKey(const PageStorageKey('discussion-messages'));
+      await tester.ensureVisible(messages);
+      await tester.pumpAndSettle();
+      final scroll = tester.widget<ListView>(messages).controller!;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
       expect(
         tester
             .widget<Align>(find.byKey(const ValueKey('comment-alignment-own')))
@@ -200,14 +385,6 @@ void main() {
         tester
             .widget<Align>(
               find.byKey(const ValueKey('comment-alignment-other')),
-            )
-            .alignment,
-        Alignment.centerLeft,
-      );
-      expect(
-        tester
-            .widget<Align>(
-              find.byKey(const ValueKey('comment-alignment-unknown')),
             )
             .alignment,
         Alignment.centerLeft,
@@ -227,31 +404,16 @@ void main() {
         const Radius.circular(6),
       );
 
-      final disclosure = find.byKey(
-        const ValueKey('section-disclosure-Обсуждение'),
-      );
-      final sectionIcon = find.byKey(const ValueKey('section-icon-Обсуждение'));
-      final header = find.byKey(const ValueKey('task-section-Обсуждение'));
-      await tester.ensureVisible(header);
+      scroll.jumpTo(scroll.position.minScrollExtent);
       await tester.pumpAndSettle();
       expect(
-        tester.getCenter(disclosure).dx,
-        lessThan(tester.getCenter(sectionIcon).dx),
+        tester
+            .widget<Align>(
+              find.byKey(const ValueKey('comment-alignment-unknown')),
+            )
+            .alignment,
+        Alignment.centerLeft,
       );
-      expect(
-        tester.getCenter(sectionIcon).dx,
-        lessThan(tester.getCenter(find.text('Обсуждение')).dx),
-      );
-      expect(tester.widget<Icon>(disclosure).icon, LucideIcons.chevronDown);
-      await tester.tap(header);
-      await tester.pumpAndSettle();
-      expect(tester.widget<Icon>(disclosure).icon, LucideIcons.chevronRight);
-      expect(find.byKey(const Key('discussion-docked')), findsNothing);
-      await tester.tap(header);
-      await tester.pumpAndSettle();
-      expect(tester.widget<Icon>(disclosure).icon, LucideIcons.chevronDown);
-      final messages = find.byKey(const PageStorageKey('discussion-messages'));
-      expect(tester.getSize(messages).height, closeTo(568 * .52, .01));
       tester.platformDispatcher.textScaleFactorTestValue = 1.8;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpAndSettle();
@@ -261,10 +423,14 @@ void main() {
         568,
       );
       expect(tester.widget<TextField>(input).focusNode!.hasFocus, isFalse);
-      for (final key in ['discussion_attach', 'discussion_send']) {
-        expect(tester.getSize(find.byKey(Key(key))), const Size.square(54));
+      for (final key in [
+        'discussion_attach',
+        'discussion-video-note',
+        'voice-record',
+      ]) {
+        expect(tester.getSize(find.byKey(Key(key))), const Size.square(44));
       }
-      expect(tester.getSize(input).height, greaterThanOrEqualTo(54));
+      expect(tester.getSize(input).height, greaterThanOrEqualTo(44));
 
       await tester.ensureVisible(input);
       await tester.enterText(input, 'Проверь');
@@ -313,6 +479,12 @@ void main() {
       await tester.tap(find.byKey(const Key('discussion_send')));
       await tester.pumpAndSettle();
       expect(cubit.state.detail.comments.last.text, 'Проверь, @[Алина]');
+      final discussionScroll = tester.widget<ListView>(messages).controller!;
+      expect(
+        discussionScroll.position.pixels,
+        closeTo(discussionScroll.position.minScrollExtent, 1),
+      );
+
       await tester.scrollUntilVisible(
         messages,
         150,
@@ -322,11 +494,11 @@ void main() {
         find.descendant(of: messages, matching: find.byType(Scrollable)),
       );
       expect(messageScroll.position.maxScrollExtent, greaterThan(0));
-      messageScroll.position.jumpTo(messageScroll.position.maxScrollExtent);
+      messageScroll.position.jumpTo(messageScroll.position.minScrollExtent);
       await tester.pumpAndSettle();
       expect(find.text('Проверь, @Алина'), findsOneWidget);
       expect(find.byKey(const ValueKey('comment-reply-own')), findsNothing);
-      messageScroll.position.jumpTo(0);
+      messageScroll.position.jumpTo(messageScroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
       final reply = find.byKey(const ValueKey('comment-bubble-other'));
       await Scrollable.ensureVisible(tester.element(reply), alignment: .5);
@@ -357,7 +529,7 @@ void main() {
         find.byKey(const ValueKey('comment-actions-unknown')),
         findsNothing,
       );
-      messageScroll.position.jumpTo(0);
+      messageScroll.position.jumpTo(messageScroll.position.maxScrollExtent);
       await tester.pumpAndSettle();
       await Scrollable.ensureVisible(tester.element(ownActions), alignment: .5);
       await tester.pumpAndSettle();
@@ -393,7 +565,7 @@ void main() {
           of: find.byKey(const Key('discussion_composer')),
           matching: find.byType(LiquidGlassContainer),
         ),
-        findsNWidgets(3),
+        findsNWidgets(2),
       );
       final reactionButton = find.byTooltip('👍').hitTestable().last;
       final previewFinder = find.byKey(const ValueKey('comment-preview-other'));
@@ -494,7 +666,7 @@ void main() {
       addTearDown(cubit.close);
       await cubit.load('task-1');
       await tester.pumpWidget(
-        MaterialApp(
+        TaskTestApp(
           home: Scaffold(
             body: BlocProvider.value(
               value: cubit,
@@ -655,7 +827,7 @@ void main() {
     addTearDown(cubit.close);
     await cubit.load('task-1');
     await tester.pumpWidget(
-      MaterialApp(
+      TaskTestApp(
         home: BlocProvider.value(
           value: cubit,
           child: const TaskDetailsScreen(taskId: 'task-1'),
@@ -663,6 +835,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _expandSection(tester, 'Тайминг задачи');
     await tester.ensureVisible(find.text('ТАЙМИНГ'));
     expect(find.text('0 ч 1 м'), findsOneWidget);
     expect(find.text('00 ч : 01 м : 13 с'), findsOneWidget);
@@ -680,7 +853,7 @@ void main() {
     addTearDown(cubit.close);
     await cubit.load('task-1');
     await tester.pumpWidget(
-      MaterialApp(
+      TaskTestApp(
         home: BlocProvider.value(
           value: cubit,
           child: const TaskDetailsScreen(taskId: 'task-1'),
@@ -688,6 +861,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _expandSection(tester, 'Тайминг задачи');
     await tester.ensureVisible(find.text('ТАЙМИНГ'));
     await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pumpAndSettle();
@@ -716,7 +890,7 @@ void main() {
     addTearDown(cubit.close);
     await cubit.load('task-1');
     await tester.pumpWidget(
-      MaterialApp(
+      TaskTestApp(
         home: BlocProvider.value(
           value: cubit,
           child: const TaskDetailsScreen(taskId: 'task-1'),
@@ -724,6 +898,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _expandSection(tester, 'Тайминг задачи');
     await tester.ensureVisible(find.byKey(const Key('task-timer-toggle')));
     await tester.tap(find.byKey(const Key('task-timer-toggle')));
     await tester.pumpAndSettle();
@@ -754,7 +929,7 @@ void main() {
     addTearDown(cubit.close);
     await cubit.load('task-1');
     await tester.pumpWidget(
-      MaterialApp(
+      TaskTestApp(
         home: BlocProvider.value(
           value: cubit,
           child: const TaskDetailsScreen(taskId: 'task-1'),
@@ -777,8 +952,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<CheckboxListTile>(find.byType(CheckboxListTile).first)
-          .value,
+          .widget<ListTile>(find.byKey(const ValueKey('assignee-user-1')))
+          .selected,
       isTrue,
     );
     await tester.tap(find.text('Алина'));
@@ -808,7 +983,7 @@ void main() {
     addTearDown(cubit.close);
 
     await tester.pumpWidget(
-      MaterialApp(
+      TaskTestApp(
         theme: AppTheme.light,
         home: BlocProvider<TaskDetailsCubit>.value(
           value: cubit,
@@ -824,15 +999,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
+    final glass = find.byKey(const Key('task-app-bar-glass'));
+    expect(glass, findsNothing);
+    final outerScroll = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    outerScroll.position.jumpTo(32);
+    await tester.pumpAndSettle();
+    expect(glass, findsOneWidget);
+    outerScroll.position.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(glass, findsNothing);
     expect(find.text('OPB-42'), findsOneWidget);
     expect(find.text('Мобильная задача'), findsOneWidget);
-    expect(find.text('РЕСУРС'), findsOneWidget);
+    expect(find.text('Ресурс'), findsOneWidget);
+    expect(find.byTooltip('История группы ресурсов'), findsNothing);
+    await _expandSection(tester, 'Ресурс');
     expect(find.byTooltip('История группы ресурсов'), findsOneWidget);
     expect(find.byTooltip('Добавить ресурс'), findsOneWidget);
     expect(
       tester
           .widget<IconButton>(
-            find.byKey(const ValueKey('task-section-add-РЕСУРС')),
+            find.byKey(const ValueKey('task-section-add-Ресурс')),
           )
           .onPressed,
       isNotNull,
@@ -847,32 +1035,17 @@ void main() {
     final materialsPosition = tester.getTopLeft(find.text('Материалы'));
     expect(materialsPosition.dy, closeTo(budgetPosition.dy, 24));
     expect(materialsPosition.dx, greaterThan(budgetPosition.dx));
+    await _expandSection(tester, 'Файлы');
     final gridToggle = find.byTooltip('Файлы сеткой');
-    await tester.scrollUntilVisible(
-      gridToggle,
-      350,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListView).first,
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
+    await tester.ensureVisible(gridToggle);
+    await tester.pumpAndSettle();
     await tester.tap(gridToggle);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('task-files-grid')), findsOneWidget);
-    await tester.ensureVisible(find.text('История'));
-    await tester.tap(find.text('История'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Файлы сеткой'), findsNothing);
-    expect(find.byTooltip('Файлы списком'), findsNothing);
-    await tester.tap(find.text('Файлы'));
-    await tester.pumpAndSettle();
+    await _expandSection(tester, 'История');
     expect(find.byKey(const Key('task-files-grid')), findsOneWidget);
-    expect(
-      tester.getCenter(gridToggle).dx,
-      greaterThan(tester.getCenter(find.text('История')).dx),
-    );
+    await _expandSection(tester, 'Файлы');
+    expect(find.byKey(const Key('task-files-grid')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
@@ -1056,6 +1229,13 @@ class _DiscussionRepository extends _DetailsRepository {
           author: 'Данияр Исаев',
           text: 'Имя совпадает, но ID неизвестен',
         ),
+        for (var index = 3; index < commentCount; index++)
+          TaskCommentModel(
+            id: 'extra-$index',
+            author: 'Алина',
+            authorId: 'user-2',
+            text: 'Сообщение $index',
+          ),
       ].take(commentCount).toList(),
     ),
   );

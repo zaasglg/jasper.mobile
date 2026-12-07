@@ -1,3 +1,6 @@
+import '../theme/app_ui_tokens.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../theme/app_icon_sizes.dart';
 import 'dart:async';
@@ -29,12 +32,15 @@ Future<T?> showAppActionMenu<T>(
   required String title,
   String? eyebrow,
   bool grouped = false,
+  bool closeInHeader = false,
+  bool useRootNavigator = false,
   required List<List<AppMenuAction<T>>> groups,
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
+    useRootNavigator: useRootNavigator,
     useSafeArea: true,
     showDragHandle: true,
     backgroundColor: Theme.of(context).colorScheme.surface,
@@ -47,6 +53,7 @@ Future<T?> showAppActionMenu<T>(
       title: title,
       eyebrow: eyebrow,
       grouped: grouped,
+      closeInHeader: closeInHeader,
       groups: groups,
       onSelected: (value) => Navigator.pop(sheetContext, value),
       onCancel: () => Navigator.pop(sheetContext),
@@ -60,8 +67,10 @@ class AppActionMenuButton<T> extends StatelessWidget {
     required this.title,
     required this.groups,
     required this.onSelected,
+    this.loadGroups,
     this.eyebrow,
     this.grouped = false,
+    this.closeInHeader = false,
     this.tooltip = 'Действия',
     this.enabled = true,
     this.icon = LucideIcons.ellipsis,
@@ -70,20 +79,24 @@ class AppActionMenuButton<T> extends StatelessWidget {
   final String title, tooltip;
   final String? eyebrow;
   final List<List<AppMenuAction<T>>> groups;
+  final Future<List<List<AppMenuAction<T>>>?> Function()? loadGroups;
   final FutureOr<void> Function(T) onSelected;
-  final bool enabled, grouped;
+  final bool enabled, grouped, closeInHeader;
   final IconData icon;
   final Widget? child;
 
   @override
   Widget build(BuildContext context) {
     Future<void> open() async {
+      final menuGroups = loadGroups == null ? groups : await loadGroups!();
+      if (!context.mounted || menuGroups == null) return;
       final value = await showAppActionMenu<T>(
         context,
         title: title,
         eyebrow: eyebrow,
         grouped: grouped,
-        groups: groups,
+        closeInHeader: closeInHeader,
+        groups: menuGroups,
       );
       if (value != null && context.mounted) {
         await onSelected(value);
@@ -121,10 +134,11 @@ class AppActionSheet<T> extends StatelessWidget {
     required this.onCancel,
     this.eyebrow,
     this.grouped = false,
+    this.closeInHeader = false,
   });
   final String title;
   final String? eyebrow;
-  final bool grouped;
+  final bool grouped, closeInHeader;
   final List<List<AppMenuAction<T>>> groups;
   final ValueChanged<T> onSelected;
   final VoidCallback onCancel;
@@ -132,6 +146,22 @@ class AppActionSheet<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final glass =
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        !MediaQuery.highContrastOf(context);
+    final close = closeInHeader
+        ? IconButton(
+            tooltip: tr(context, 'Закрыть'),
+            onPressed: onCancel,
+            style: IconButton.styleFrom(
+              backgroundColor: glass
+                  ? Colors.transparent
+                  : colors.onSurface.withValues(alpha: .07),
+            ),
+            icon: const Icon(LucideIcons.x, size: 18),
+          )
+        : null;
     final groups = this.groups.where((group) => group.isNotEmpty).toList();
     return SafeArea(
       top: false,
@@ -143,36 +173,56 @@ class AppActionSheet<T> extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (eyebrow != null)
+            if (close != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 16, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(title, style: AppTypography.title(context)),
+                    ),
+                    const SizedBox(width: 12),
+                    if (glass)
+                      LiquidGlassContainer(
+                        shape: const LiquidGlassShape.circle(),
+                        child: close,
+                      )
+                    else
+                      close,
+                  ],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (eyebrow != null)
+                      Text(
+                        tr(context, eyebrow!),
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: colors.onSurfaceVariant,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    if (eyebrow != null) const SizedBox(height: 6),
                     Text(
-                      tr(context, eyebrow!),
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.inter(
-                        fontSize: 12,
+                        fontSize: 17,
+                        height: 1.35,
                         fontWeight: FontWeight.w700,
-                        color: colors.onSurfaceVariant,
-                        letterSpacing: 0.4,
+                        color: colors.onSurface,
                       ),
                     ),
-                  if (eyebrow != null) const SizedBox(height: 6),
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 17,
-                      height: 1.35,
-                      fontWeight: FontWeight.w700,
-                      color: colors.onSurface,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -194,7 +244,11 @@ class AppActionSheet<T> extends StatelessWidget {
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(18),
                             child: ColoredBox(
-                              color: AppColors.of(context).subtleSurface,
+                              color: closeInHeader
+                                  ? (dark
+                                        ? const Color(0xFF262626)
+                                        : const Color(0xFFF5F5F5))
+                                  : AppColors.of(context).subtleSurface,
                               child: Column(
                                 children: [
                                   for (final (index, action)
@@ -242,29 +296,31 @@ class AppActionSheet<T> extends StatelessWidget {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-              child: SizedBox(
-                height: 48,
-                child: TextButton(
-                  onPressed: onCancel,
-                  style: TextButton.styleFrom(
-                    foregroundColor: colors.onSurface,
-                    backgroundColor: colors.surfaceContainerHighest.withValues(
-                      alpha: 0.6,
+            if (closeInHeader)
+              const SizedBox(height: 8)
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                child: SizedBox(
+                  height: 48,
+                  child: TextButton(
+                    onPressed: onCancel,
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.onSurface,
+                      backgroundColor: colors.surfaceContainerHighest
+                          .withValues(alpha: 0.6),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(grouped ? 28 : 14),
+                      ),
+                      textStyle: GoogleFonts.inter(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(grouped ? 28 : 14),
-                    ),
-                    textStyle: GoogleFonts.inter(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    child: Text(tr(context, 'Отмена')),
                   ),
-                  child: Text(tr(context, 'Отмена')),
                 ),
               ),
-            ),
           ],
         ),
       ),

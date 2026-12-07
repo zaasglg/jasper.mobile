@@ -58,15 +58,38 @@ class DeviceVoicePlayback implements VoicePlayback {
   Future<void> dispose() => _player.dispose();
 }
 
-class VoiceMessage extends StatefulWidget {
+class VoiceMessage extends StatelessWidget {
   const VoiceMessage({super.key, required this.message, this.playerFactory});
   final ChatMessageModel message;
   final VoicePlayback Function()? playerFactory;
   @override
-  State<VoiceMessage> createState() => _VoiceMessageState();
+  Widget build(BuildContext context) => VoiceMessagePlayer(
+    id: message.id,
+    source: message.transcript,
+    durationSeconds: message.durationSeconds,
+    playerFactory: playerFactory,
+  );
 }
 
-class _VoiceMessageState extends State<VoiceMessage> {
+class VoiceMessagePlayer extends StatefulWidget {
+  const VoiceMessagePlayer({
+    super.key,
+    required this.id,
+    required this.source,
+    this.durationSeconds,
+    this.playerFactory,
+  });
+
+  final String id;
+  final String? source;
+  final int? durationSeconds;
+  final VoicePlayback Function()? playerFactory;
+
+  @override
+  State<VoiceMessagePlayer> createState() => _VoiceMessagePlayerState();
+}
+
+class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   VoicePlayback? _player;
   int _generation = 0;
   bool _loading = false;
@@ -78,10 +101,9 @@ class _VoiceMessageState extends State<VoiceMessage> {
   }
 
   @override
-  void didUpdateWidget(covariant VoiceMessage oldWidget) {
+  void didUpdateWidget(covariant VoiceMessagePlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message.id != widget.message.id ||
-        oldWidget.message.transcript != widget.message.transcript) {
+    if (oldWidget.id != widget.id || oldWidget.source != widget.source) {
       unawaited(_reset());
     }
   }
@@ -121,7 +143,7 @@ class _VoiceMessageState extends State<VoiceMessage> {
     try {
       if (_player == null) {
         setState(() => _loading = true);
-        final source = widget.message.transcript!;
+        final source = widget.source!;
         final remote = Uri.tryParse(source);
         if (remote?.scheme == 'https' && remote!.host.isNotEmpty) {
           final player = widget.playerFactory?.call() ?? DeviceVoicePlayback();
@@ -130,7 +152,7 @@ class _VoiceMessageState extends State<VoiceMessage> {
           if (!mounted || generation != _generation) return;
           setState(() => _loading = false);
         } else {
-          final data = UriData.parse(widget.message.transcript!);
+          final data = UriData.parse(widget.source!);
           final extension = data.mimeType.contains('webm')
               ? 'webm'
               : data.mimeType.contains('ogg')
@@ -187,8 +209,8 @@ class _VoiceMessageState extends State<VoiceMessage> {
   @override
   Widget build(BuildContext context) {
     final playable =
-        widget.message.transcript?.startsWith('data:audio/') == true ||
-        (Uri.tryParse(widget.message.transcript ?? '')?.scheme == 'https');
+        widget.source?.startsWith('data:audio/') == true ||
+        (Uri.tryParse(widget.source ?? '')?.scheme == 'https');
     return SizedBox(
       width: 250,
       child: StreamBuilder<PlayerState>(
@@ -200,7 +222,7 @@ class _VoiceMessageState extends State<VoiceMessage> {
           return Row(
             children: [
               IconButton.filled(
-                key: Key('voice-play-${widget.message.id}'),
+                key: Key('voice-play-${widget.id}'),
                 tooltip: playing
                     ? tr(context, 'Пауза')
                     : tr(context, 'Воспроизвести'),
@@ -228,7 +250,7 @@ class _VoiceMessageState extends State<VoiceMessage> {
                   builder: (context, position) {
                     final duration =
                         _player?.duration ??
-                        Duration(seconds: widget.message.durationSeconds ?? 0);
+                        Duration(seconds: widget.durationSeconds ?? 0);
                     final current = position.data ?? Duration.zero;
                     final max = duration.inMilliseconds.toDouble();
                     return Column(
