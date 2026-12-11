@@ -75,7 +75,8 @@ abstract interface class KanbanCardMetadataRepository {
     String taskId,
     Map<String, dynamic> patch,
   );
-  Future<bool> toggleTaskSubscription(String taskId);
+  Future<bool> readTaskSubscription(String taskId);
+  Future<bool> toggleTaskSubscription(String taskId, {bool? subscribe});
 }
 
 abstract interface class KanbanColumnCopyRepository {

@@ -467,7 +467,23 @@ class KanbanCubit extends Cubit<KanbanState> {
     );
   }
 
-  Future<bool?> toggleTaskSubscription(ProjectTaskModel task) async {
+  Future<bool?> readTaskSubscription(ProjectTaskModel task) async {
+    final repository = _repository;
+    if (!_canUpdateTask(task) || repository is! KanbanCardMetadataRepository) {
+      return null;
+    }
+    try {
+      return await (repository as KanbanCardMetadataRepository)
+          .readTaskSubscription(task.id);
+    } on KanbanException {
+      return null;
+    }
+  }
+
+  Future<bool?> toggleTaskSubscription(
+    ProjectTaskModel task, {
+    bool? subscribe,
+  }) async {
     final repository = _repository;
     if (!_canUpdateTask(task) || repository is! KanbanCardMetadataRepository) {
       return null;
@@ -481,7 +497,7 @@ class KanbanCubit extends Cubit<KanbanState> {
     );
     try {
       final result = await (repository as KanbanCardMetadataRepository)
-          .toggleTaskSubscription(task.id);
+          .toggleTaskSubscription(task.id, subscribe: subscribe);
       return _isCurrentOperation(revision) ? result : null;
     } catch (error) {
       if (_isCurrentOperation(revision)) {

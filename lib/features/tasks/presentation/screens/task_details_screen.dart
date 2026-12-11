@@ -98,6 +98,11 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   final _discussionSection = GlobalKey();
   final _videoHoldAction = ValueNotifier(VideoNoteHoldAction.holding);
   bool _showHeldVideo = false;
+  bool _discussionFullscreen = false;
+
+  void _closeFullscreenDiscussion() {
+    setState(() => _discussionFullscreen = false);
+  }
 
   void _startVideoHold() {
     if (_showHeldVideo) return;
@@ -129,11 +134,11 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   SharedPreferences? get _preferences =>
       sl.isRegistered<SharedPreferences>() ? sl<SharedPreferences>() : null;
 
-  bool _isExpanded(String section, {bool fallback = false}) {
+  bool _isExpanded(String section) {
     final key = _sectionKey(section);
     return _sectionOverrides[key] ??
         (_sectionAccount == null ? null : _preferences?.getBool(key)) ??
-        fallback;
+        false;
   }
 
   void _setExpanded(String section, bool expanded) {
@@ -164,7 +169,6 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     child: child,
   );
   bool _discussionFocused = false;
-  late bool _discussionOpenedByLink = widget.focusDiscussion;
 
   void _focusReply() {
     if (!widget.focusDiscussion || _discussionFocused) return;
@@ -429,18 +433,26 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
           backgroundColor: _taskPageBackground(context),
           body: _body(context, state, task, header),
         );
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            ExcludeSemantics(excluding: _showHeldVideo, child: details),
-            if (_showHeldVideo)
-              VideoNoteCapture(
-                maxFileBytes: TaskFilePicker.maxFileBytes,
-                holdAction: _videoHoldAction,
-                onClose: () => setState(() => _showHeldVideo = false),
-                onSend: _sendCommentVideo,
-              ),
-          ],
+        return PopScope(
+          canPop: !_discussionFullscreen,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _discussionFullscreen) {
+              _closeFullscreenDiscussion();
+            }
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExcludeSemantics(excluding: _showHeldVideo, child: details),
+              if (_showHeldVideo)
+                VideoNoteCapture(
+                  maxFileBytes: TaskFilePicker.maxFileBytes,
+                  holdAction: _videoHoldAction,
+                  onClose: () => setState(() => _showHeldVideo = false),
+                  onSend: _sendCommentVideo,
+                ),
+            ],
+          ),
         );
       },
     );
@@ -485,6 +497,38 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
         ),
       );
     }
+    if (_discussionFullscreen) {
+      return _withDiscussionComposer(
+        state,
+        Column(
+          children: [
+            SafeArea(
+              bottom: false,
+              child: SizedBox(
+                height: kToolbarHeight,
+                child: AppBar(
+                  primary: false,
+                  automaticallyImplyLeading: false,
+                  backgroundColor: _taskToolbarBackground(context),
+                  title: Text(tr(context, 'Обсуждение')),
+                  leading: IconButton(
+                    tooltip: tr(context, 'Вернуться к задаче'),
+                    onPressed: _closeFullscreenDiscussion,
+                    icon: const Icon(LucideIcons.minimize2),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: _discussion(state),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     const physics = AlwaysScrollableScrollPhysics(
       parent: BouncingScrollPhysics(),
@@ -495,8 +539,6 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       AppSpacing.md,
       AppSpacing.xl + MediaQuery.paddingOf(context).bottom,
     );
-    final discussionOpen =
-        _discussionOpenedByLink || _isExpanded('discussion', fallback: true);
     final taskFiles = state.detail.filesWithCommentAttachments;
     final sections = <Widget>[
       if (state.status == TaskDetailsStatus.failure)
@@ -556,7 +598,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       ),
       _section(
         'relationships',
-        'Связи',
+        'Зависимости',
         LucideIcons.link,
         TaskRelationships(
           task: task,
@@ -590,26 +632,27 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             ? null
             : () => setState(() => _addingChecklist = true),
       ),
+      _filesAndHistory(state, taskFiles),
+      const SizedBox(height: 10),
       _ExpandableSection(
         icon: LucideIcons.messageSquare,
         title: 'Обсуждение',
         count: state.detail.comments.length,
-        expanded: discussionOpen,
-        onExpansionChanged: (expanded) {
-          if (!expanded) _discussionFocus.unfocus();
-          _discussionOpenedByLink = false;
-          _setExpanded('discussion', expanded);
-        },
-        child: KeyedSubtree(key: _discussionSection, child: _discussion(state)),
+        expanded: true,
+        headerAction: IconButton(
+          tooltip: tr(context, 'Открыть на весь экран'),
+          onPressed: () => setState(() => _discussionFullscreen = true),
+          icon: const Icon(LucideIcons.maximize2, size: 18),
+        ),
+        child: _discussion(state),
       ),
-      const SizedBox(height: 10),
-      _filesAndHistory(state, taskFiles),
     ];
     final content = Stack(
       children: <Widget>[
         RefreshIndicator.adaptive(
           onRefresh: context.read<TaskDetailsCubit>().refresh,
           child: CustomScrollView(
+            key: const PageStorageKey('task-details-scroll'),
             physics: physics,
             slivers: [
               SliverPersistentHeader(pinned: true, delegate: glassHeader),
@@ -634,6 +677,10 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
           ),
       ],
     );
+    return _withDiscussionComposer(state, content);
+  }
+
+  Widget _withDiscussionComposer(TaskDetailsState state, Widget content) {
     return LayoutBuilder(
       builder: (context, constraints) => Column(
         children: [
@@ -802,6 +849,8 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   }
 
   Widget _discussion(TaskDetailsState state) => _Discussion(
+    key: _discussionSection,
+    fullscreen: _discussionFullscreen,
     comments: state.detail.comments,
     currentUserId: state.currentUser?.id,
     currentUserName: state.currentUser?.name,
@@ -1422,13 +1471,14 @@ class _MetadataCard extends StatelessWidget {
 class _ExpandableSection extends StatelessWidget {
   const _ExpandableSection({
     required this.expanded,
-    required this.onExpansionChanged,
+    this.onExpansionChanged,
     required this.icon,
     required this.title,
     required this.count,
     required this.child,
     this.progress,
     this.onAdd,
+    this.headerAction,
   });
 
   final IconData icon;
@@ -1436,8 +1486,9 @@ class _ExpandableSection extends StatelessWidget {
   final int count;
   final double? progress;
   final VoidCallback? onAdd;
+  final Widget? headerAction;
   final bool expanded;
-  final ValueChanged<bool> onExpansionChanged;
+  final ValueChanged<bool>? onExpansionChanged;
   final Widget child;
 
   Widget _progressBar(BuildContext context) => ClipRRect(
@@ -1464,6 +1515,7 @@ class _ExpandableSection extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     final radius = BorderRadius.circular(18);
+    final toggle = onExpansionChanged;
     return Padding(
       padding: const EdgeInsets.only(bottom: 7),
       child: Material(
@@ -1480,11 +1532,11 @@ class _ExpandableSection extends StatelessWidget {
                     constraints.maxWidth >= 276 &&
                     MediaQuery.textScalerOf(context).scale(13) <= 16;
                 return Semantics(
-                  button: true,
-                  expanded: expanded,
+                  button: toggle != null,
+                  expanded: toggle == null ? null : expanded,
                   child: InkWell(
                     key: ValueKey('task-section-$title'),
-                    onTap: () => onExpansionChanged(!expanded),
+                    onTap: toggle == null ? null : () => toggle(!expanded),
                     child: Padding(
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         12,
@@ -1562,7 +1614,7 @@ class _ExpandableSection extends StatelessWidget {
                                         ? null
                                         : () {
                                             if (!expanded) {
-                                              onExpansionChanged(true);
+                                              toggle?.call(true);
                                             }
                                             onAdd!();
                                           },
@@ -1590,17 +1642,20 @@ class _ExpandableSection extends StatelessWidget {
                                     padding: EdgeInsets.zero,
                                   ),
                                 ],
-                                const SizedBox(width: 6),
-                                Icon(
-                                  expanded
-                                      ? LucideIcons.chevronDown
-                                      : LucideIcons.chevronRight,
-                                  key: ValueKey('section-disclosure-$title'),
-                                  size: 15,
-                                  color: expanded
-                                      ? colors.primary
-                                      : colors.onSurfaceVariant,
-                                ),
+                                ?headerAction,
+                                if (toggle != null) ...[
+                                  const SizedBox(width: 6),
+                                  Icon(
+                                    expanded
+                                        ? LucideIcons.chevronDown
+                                        : LucideIcons.chevronRight,
+                                    key: ValueKey('section-disclosure-$title'),
+                                    size: 15,
+                                    color: expanded
+                                        ? colors.primary
+                                        : colors.onSurfaceVariant,
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1758,6 +1813,8 @@ class _DiscussionController extends TextEditingController {
 
 class _Discussion extends StatefulWidget {
   const _Discussion({
+    super.key,
+    required this.fullscreen,
     required this.comments,
     this.currentUserId,
     required this.onOpenFile,
@@ -1768,6 +1825,7 @@ class _Discussion extends StatefulWidget {
   });
 
   final List<TaskCommentModel> comments;
+  final bool fullscreen;
   final String? currentUserId;
   final ValueChanged<TaskFileModel> onOpenFile;
   final ValueChanged<String>? onReply;
@@ -1835,6 +1893,9 @@ class _DiscussionState extends State<_Discussion> {
   Widget build(BuildContext context) {
     final comments = widget.comments;
     if (comments.isEmpty) {
+      if (widget.fullscreen) {
+        return Center(child: _EmptyText(tr(context, 'Комментариев пока нет.')));
+      }
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: _EmptyText(tr(context, 'Комментариев пока нет.')),
@@ -1842,23 +1903,26 @@ class _DiscussionState extends State<_Discussion> {
     }
 
     final media = MediaQuery.of(context);
-    final maxHeight = ((media.size.height - media.viewInsets.bottom) * .42)
-        .clamp(120.0, 360.0);
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      child: ListView.builder(
-        key: const PageStorageKey('discussion-messages'),
-        controller: _scrollController,
-        reverse: true,
-        shrinkWrap: true,
-        primary: false,
-        physics: const ClampingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        itemCount: comments.length,
-        itemBuilder: (context, index) =>
-            _bubble(comments, comments.length - 1 - index),
-      ),
+    final maxHeight = ((media.size.height - media.viewInsets.bottom) * .47)
+        .clamp(120.0, 400.0);
+    final messages = ListView.builder(
+      key: const PageStorageKey('discussion-messages'),
+      controller: _scrollController,
+      reverse: true,
+      shrinkWrap: !widget.fullscreen,
+      primary: false,
+      physics: const ClampingScrollPhysics(),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      itemCount: comments.length,
+      itemBuilder: (context, index) =>
+          _bubble(comments, comments.length - 1 - index),
     );
+    return widget.fullscreen
+        ? messages
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: messages,
+          );
   }
 
   Widget _bubble(List<TaskCommentModel> comments, int index) {
@@ -2196,6 +2260,8 @@ class _DiscussionMentionsState extends State<_DiscussionMentions> {
 }
 
 class _CommentBubble extends StatelessWidget {
+  static final _mentions = RegExp(r'@\[([^\]\n]+)\]');
+
   const _CommentBubble({
     required this.comment,
     required this.isMine,
@@ -2554,6 +2620,16 @@ class _CommentBubble extends StatelessWidget {
 
   Widget _bubbleContent(BuildContext context, {bool preview = false}) {
     final reactions = comment.reactions;
+    final viewerName = currentUserName?.trim();
+    final showReply =
+        !preview &&
+        !comment.isDeleted &&
+        onReply != null &&
+        viewerName != null &&
+        viewerName.isNotEmpty &&
+        _mentions
+            .allMatches(htmlToPlainText(comment.text))
+            .any((match) => match.group(1)?.trim() == viewerName);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: isMine
@@ -2587,6 +2663,13 @@ class _CommentBubble extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+        if (showReply)
+          TextButton.icon(
+            key: ValueKey('comment-reply-${comment.id}'),
+            onPressed: onReply,
+            icon: const Icon(LucideIcons.reply, size: 16),
+            label: Text(tr(context, 'Ответить')),
           ),
       ],
     );

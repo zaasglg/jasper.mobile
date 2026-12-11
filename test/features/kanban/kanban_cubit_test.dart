@@ -674,5 +674,9 @@ class _MetadataRepository extends _Repository
   }
 
   @override
-  Future<bool> toggleTaskSubscription(String taskId) async => true;
+  Future<bool> readTaskSubscription(String taskId) async => false;
+
+  @override
+  Future<bool> toggleTaskSubscription(String taskId, {bool? subscribe}) async =>
+      subscribe ?? true;
 }

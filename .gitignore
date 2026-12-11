@@ -56,3 +56,5 @@ app.*.map.json
 # Apple APNs private keys belong in secure storage, never in the app.
 AuthKey_*.p8
 .config/*.p8
+# Widget Preview related
+.widget_preview/

@@ -175,7 +175,7 @@ class KanbanRepositoryImpl
   }
 
   @override
-  Future<bool> toggleTaskSubscription(String taskId) async {
+  Future<bool> readTaskSubscription(String taskId) async {
     final path = 'project-tasks/${Uri.encodeComponent(taskId)}/subscribe';
     try {
       final current = _object(
@@ -184,12 +184,23 @@ class KanbanRepositoryImpl
       if (current is! bool) {
         throw const KanbanException('Не удалось проверить подписку.');
       }
-      if (current) {
-        await _dio.delete<dynamic>(path);
-      } else {
+      return current;
+    } on DioException catch (error) {
+      throw _exception(error, 'проверить подписку');
+    }
+  }
+
+  @override
+  Future<bool> toggleTaskSubscription(String taskId, {bool? subscribe}) async {
+    final desired = subscribe ?? !await readTaskSubscription(taskId);
+    final path = 'project-tasks/${Uri.encodeComponent(taskId)}/subscribe';
+    try {
+      if (desired) {
         await _dio.post<dynamic>(path);
+      } else {
+        await _dio.delete<dynamic>(path);
       }
-      return !current;
+      return desired;
     } on DioException catch (error) {
       throw _exception(error, 'изменить подписку');
     }

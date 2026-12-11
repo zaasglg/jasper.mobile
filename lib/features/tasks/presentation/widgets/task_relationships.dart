@@ -100,42 +100,39 @@ class _TaskRelationshipsState extends State<TaskRelationships> {
     final outgoing = _tasks.where(
       (t) => t.id != widget.task.id && t.deps.contains(widget.task.displayId),
     );
+    final isEmpty = widget.task.deps.isEmpty && outgoing.isEmpty;
+    final canEdit = widget.enabled && !_loading && _error == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            const Icon(LucideIcons.link, size: AppIconSizes.standard),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                tr(context, 'Зависимости'),
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
-            ),
-            IconButton(
-              tooltip: tr(context, 'Изменить зависимости'),
-              onPressed: widget.enabled && !_loading && _error == null
-                  ? _edit
-                  : null,
-              icon: const Icon(LucideIcons.pencil, size: AppIconSizes.standard),
-            ),
-          ],
-        ),
         if (_loading) const LinearProgressIndicator(minHeight: 2),
         if (_error != null)
           TextButton(
             onPressed: _load,
             child: Text(tr(context, "{p0} Повторить", {'p0': _error})),
           ),
-        if (widget.task.deps.isEmpty && outgoing.isEmpty)
+        if (isEmpty && !canEdit && !_loading && _error == null)
           Text(
             tr(context, 'Нет зависимостей'),
-            style: TextStyle(fontSize: 13, color: Colors.grey),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         for (final id in widget.task.deps) _link(id, 'Зависит от'),
         for (final related in outgoing)
           _link(related.displayId, 'Зависит от этой задачи'),
+        if (canEdit)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: _edit,
+              icon: const Icon(LucideIcons.pencil, size: AppIconSizes.standard),
+              label: Text(
+                tr(
+                  context,
+                  isEmpty ? 'Нет зависимостей' : 'Изменить зависимости',
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

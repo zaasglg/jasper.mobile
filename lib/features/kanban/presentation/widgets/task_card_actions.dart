@@ -89,7 +89,11 @@ Future<void> handleTaskCardAction(
     case TaskCardAction.pin:
       await cubit.toggleTaskPin(task);
     case TaskCardAction.subscription:
-      final subscribed = await cubit.toggleTaskSubscription(task);
+    case TaskCardAction.unsubscribe:
+      final subscribed = await cubit.toggleTaskSubscription(
+        task,
+        subscribe: action == TaskCardAction.subscription,
+      );
       if (!context.mounted || subscribed == null) return;
       ScaffoldMessenger.of(context).showSnackBar(
         appSnackBar(

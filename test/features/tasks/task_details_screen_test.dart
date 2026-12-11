@@ -103,14 +103,19 @@ void main() {
     expect(recorder, findsNothing);
   });
 
-  testWidgets('remembers section toggles across reopening the task', (
+  testWidgets('keeps discussion open despite a saved collapsed preference', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'task-section:user-1:task-1:discussion': false,
+    });
     final preferences = await SharedPreferences.getInstance();
     sl.registerSingleton<SharedPreferences>(preferences);
     addTearDown(() => sl.unregister<SharedPreferences>());
-    final cubit = TaskDetailsCubit(_DetailsRepository(), _ProfileRepository());
+    final cubit = TaskDetailsCubit(
+      _DiscussionRepository(),
+      _ProfileRepository(),
+    );
     addTearDown(cubit.close);
     await cubit.load('task-1');
 
@@ -132,11 +137,19 @@ void main() {
     await open();
     expect(description, findsOneWidget);
     expect(discussion, findsOneWidget);
-    await _expandSection(tester, 'Обсуждение');
+    final heading = find.byKey(const ValueKey('task-section-Обсуждение'));
+    expect(tester.widget<InkWell>(heading).onTap, isNull);
+    expect(
+      find.byKey(const ValueKey('section-disclosure-Обсуждение')),
+      findsNothing,
+    );
     await open();
     expect(discussion.hitTestable(), findsOneWidget);
-    expect(find.text('Комментариев пока нет.'), findsNothing);
-    await tester.enterText(discussion, 'Комментарий из свёрнутого обсуждения');
+    expect(
+      find.byKey(const PageStorageKey('discussion-messages')),
+      findsOneWidget,
+    );
+    await tester.enterText(discussion, 'Новый комментарий');
     await tester.pump();
     expect(find.byKey(const Key('discussion_send')), findsOneWidget);
     expect(description, findsOneWidget);
@@ -294,7 +307,7 @@ void main() {
   );
 
   testWidgets(
-    'task opens inline discussion at the latest comment with files and history below',
+    'task opens inline discussion at the latest comment below files and history',
     (tester) async {
       final cubit = TaskDetailsCubit(
         _DiscussionRepository(commentCount: 6),
@@ -314,11 +327,15 @@ void main() {
       final messages = find.byKey(const PageStorageKey('discussion-messages'));
       expect(find.byKey(const Key('open-task-discussion')), findsNothing);
       expect(find.byKey(const Key('discussion_input')), findsOneWidget);
-      expect(find.byKey(const ValueKey('task-section-Файлы')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('task-section-История')),
-        findsOneWidget,
-      );
+      final files = find.byKey(const ValueKey('task-section-Файлы'));
+      final history = find.byKey(const ValueKey('task-section-История'));
+      final discussion = find.byKey(const ValueKey('task-section-Обсуждение'));
+      for (final section in [files, history]) {
+        expect(
+          tester.getBottomLeft(section).dy,
+          lessThan(tester.getTopLeft(discussion).dy),
+        );
+      }
       await tester.ensureVisible(messages);
       await tester.pumpAndSettle();
       expect(find.text('Сообщение 5').hitTestable(), findsOneWidget);
@@ -333,6 +350,89 @@ void main() {
         ),
       );
       expect(find.byKey(const ValueKey('comment-bubble-own')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'reply button appears on an incoming mention and focuses the draft',
+    (tester) async {
+      final cubit = TaskDetailsCubit(
+        _DiscussionRepository(incomingText: '<p>@[Данияр Исаев] проверь</p>'),
+        _ProfileRepository(),
+      );
+      addTearDown(cubit.close);
+      await cubit.load('task-1');
+      await tester.pumpWidget(
+        TaskTestApp(
+          home: BlocProvider.value(
+            value: cubit,
+            child: const TaskDetailsScreen(taskId: 'task-1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final reply = find.byKey(const ValueKey('comment-reply-other'));
+      expect(find.byKey(const ValueKey('comment-reply-own')), findsNothing);
+      expect(find.byKey(const ValueKey('comment-reply-unknown')), findsNothing);
+      await Scrollable.ensureVisible(tester.element(reply), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(reply.hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('@Алина '), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+    },
+  );
+
+  testWidgets(
+    'fullscreen discussion fills the screen and keeps the comment draft',
+    (tester) async {
+      final cubit = TaskDetailsCubit(
+        _DiscussionRepository(commentCount: 20),
+        _ProfileRepository(),
+      );
+      addTearDown(cubit.close);
+      await cubit.load('task-1');
+      await tester.pumpWidget(
+        TaskTestApp(
+          home: BlocProvider.value(
+            value: cubit,
+            child: const TaskDetailsScreen(taskId: 'task-1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final input = find.byKey(const Key('discussion_input'));
+      final messages = find.byKey(const PageStorageKey('discussion-messages'));
+      final fullscreen = find.byTooltip('Открыть на весь экран');
+      final draft = 'Черновик комментария';
+      await tester.enterText(input, draft);
+      await tester.ensureVisible(fullscreen);
+      await tester.pumpAndSettle();
+      final inlineHeight = tester.getSize(messages).height;
+      await tester.tap(fullscreen);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Описание задачи'), findsNothing);
+      expect(find.text(draft), findsOneWidget);
+      expect(tester.getSize(messages).height, greaterThan(inlineHeight));
+      expect(
+        find.byKey(const Key('discussion_send')).hitTestable(),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip('Вернуться к задаче'));
+      await tester.pumpAndSettle();
+      expect(find.text('Описание задачи'), findsOneWidget);
+      expect(find.text(draft), findsOneWidget);
+
+      await tester.ensureVisible(fullscreen);
+      await tester.tap(fullscreen);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(fullscreen, findsOneWidget);
+      expect(find.text(draft), findsOneWidget);
     },
   );
 
@@ -970,6 +1070,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('dependencies use one heading and open the editor on tap', (
+    tester,
+  ) async {
+    final cubit = TaskDetailsCubit(_DetailsRepository(), _ProfileRepository());
+    addTearDown(cubit.close);
+    await cubit.load('task-1');
+    await tester.pumpWidget(
+      TaskTestApp(
+        home: BlocProvider.value(
+          value: cubit,
+          child: const TaskDetailsScreen(taskId: 'task-1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _expandSection(tester, 'Зависимости');
+    expect(find.text('Зависимости'), findsOneWidget);
+    expect(find.text('Связи'), findsNothing);
+    final emptyState = find.text('Нет зависимостей');
+    await tester.ensureVisible(emptyState);
+    await tester.tap(emptyState);
+    await tester.pumpAndSettle();
+    expect(find.text('Поиск задач'), findsOneWidget);
+  });
+
   testWidgets('renders the task detail on a narrow mobile viewport', (
     tester,
   ) async {
@@ -1196,9 +1322,10 @@ class _DetailsRepository
 }
 
 class _DiscussionRepository extends _DetailsRepository {
-  _DiscussionRepository({this.commentCount = 3});
+  _DiscussionRepository({this.commentCount = 3, this.incomingText});
 
   final int commentCount;
+  final String? incomingText;
 
   @override
   Future<TaskDetailsPayload> getTask(String taskId) async => payload.copyWith(
@@ -1219,6 +1346,7 @@ class _DiscussionRepository extends _DetailsRepository {
           authorId: 'user-2',
           author: 'Алина',
           text:
+              incomingText ??
               'Ответ другого участника, который может занимать несколько строк на узком экране',
         ),
         TaskCommentModel(

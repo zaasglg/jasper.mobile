@@ -1939,6 +1939,9 @@ class _KanbanColumnState extends State<_KanbanColumn>
                                       task: task,
                                       cardView: widget.cardView,
                                       currentUserId: widget.currentUserId,
+                                      readSubscription: () => context
+                                          .read<KanbanCubit>()
+                                          .readTaskSubscription(task),
                                       onAction: (action) =>
                                           widget.onTaskAction(task, action),
                                       onMove:

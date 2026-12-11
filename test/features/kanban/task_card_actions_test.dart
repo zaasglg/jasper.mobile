@@ -128,6 +128,44 @@ KanbanRepositoryImpl _repository(_Adapter adapter) => KanbanRepositoryImpl(
 );
 
 void main() {
+  testWidgets('card menu names the available subscription action', (
+    tester,
+  ) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    var subscribed = false;
+    TaskCardAction? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskCard(
+            boardStyle: true,
+            task: const ProjectTaskModel(
+              id: 'task',
+              projectId: 'project',
+              status: 'TODO',
+            ),
+            readSubscription: () async => subscribed,
+            onAction: (action) => selected = action,
+          ),
+        ),
+      ),
+    );
+    final menu = find.byKey(const ValueKey('task-actions-task'));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Подписаться на задачу'));
+    await tester.pumpAndSettle();
+    expect(selected, TaskCardAction.subscription);
+
+    subscribed = true;
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(find.text('Подписаться на задачу'), findsNothing);
+    await tester.tap(find.text('Отписаться от задачи'));
+    await tester.pumpAndSettle();
+    expect(selected, TaskCardAction.unsubscribe);
+  });
+
   testWidgets('column card uses the saved colors of epics and task labels', (
     tester,
   ) async {

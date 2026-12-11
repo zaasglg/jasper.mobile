@@ -36,7 +36,8 @@ enum TaskCardAction {
   duplicate('Дублировать', LucideIcons.copy),
   move('Переместить', LucideIcons.arrowRight),
   pin('Закрепить в колонке', LucideIcons.pin),
-  subscription('Переключить подписку', LucideIcons.bell),
+  subscription('Подписаться на задачу', LucideIcons.bell),
+  unsubscribe('Отписаться от задачи', LucideIcons.bellOff),
   dates('Сроки', LucideIcons.calendarDays),
   schedule('В ежедневник', LucideIcons.calendarPlus),
   share('Поделиться', LucideIcons.share2),
@@ -57,6 +58,7 @@ class TaskCard extends StatelessWidget {
     this.onToggleCompleted,
     this.onMove,
     this.onAction,
+    this.readSubscription,
     this.cardView = const CardViewSettings(),
     this.isUpdating = false,
     this.currentUserId,
@@ -73,10 +75,16 @@ class TaskCard extends StatelessWidget {
   final VoidCallback? onToggleCompleted;
   final VoidCallback? onMove;
   final ValueChanged<TaskCardAction>? onAction;
+  final Future<bool?> Function()? readSubscription;
   final bool isUpdating;
   final CardViewSettings cardView;
 
   Future<void> _showActions(BuildContext context) async {
+    final subscribed = await readSubscription
+        ?.call()
+        .then<bool?>((value) => value)
+        .timeout(const Duration(seconds: 2), onTimeout: () => null);
+    if (!context.mounted) return;
     final ios = defaultTargetPlatform == TargetPlatform.iOS;
     final action = await showAppActionMenu<TaskCardAction>(
       context,
@@ -95,7 +103,8 @@ class TaskCard extends StatelessWidget {
           ],
           [
             TaskCardAction.pin,
-            TaskCardAction.subscription,
+            if (subscribed == true) TaskCardAction.unsubscribe,
+            if (subscribed == false) TaskCardAction.subscription,
             TaskCardAction.schedule,
           ],
           [
