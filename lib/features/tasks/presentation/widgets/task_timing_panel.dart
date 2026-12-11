@@ -38,8 +38,7 @@ class _TaskTimingPanelState extends State<TaskTimingPanel> {
   Widget build(BuildContext context) {
     final state = widget.cubit.state;
     final task = state.task!;
-    final minutes =
-        state.detail.estimateMinutes ?? (task.estimate * 60).round();
+    final minutes = state.detail.estimateMinutes ?? 0;
     final running = task.timerStartedAt != null;
     final activeMs = running
         ? DateTime.now().difference(task.timerStartedAt!).inMilliseconds

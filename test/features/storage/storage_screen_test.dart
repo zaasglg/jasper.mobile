@@ -15,12 +15,138 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:jospar/core/di/service_locator.dart';
+import 'package:jospar/core/widgets/app_preference_segments.dart';
+import 'package:jospar/features/storage/domain/entities/storage_enums.dart';
 import 'package:jospar/features/storage/data/storage_repository_impl.dart';
 import 'package:jospar/features/storage/domain/storage_repository.dart';
 import 'package:jospar/features/storage/presentation/storage_screen.dart';
-import 'storage_test.dart' show Adapter, project;
+import 'storage_test.dart' show Adapter, chat, project;
 
 void main() {
+  testWidgets(
+    'chat storage uses preference segments on a narrow screen',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform_views,
+        (_) async => null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          SystemChannels.platform_views,
+          null,
+        ),
+      );
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      FlutterSecureStorage.setMockInitialValues({});
+      var fileLoads = 0;
+      var summaryLoads = 0;
+      final dio = Dio()
+        ..httpClientAdapter = Adapter((request) {
+          if (request.path == 'users/me') return {'id': 'u'};
+          if (request.path == 'video/thread-summaries') {
+            summaryLoads++;
+            return {'items': [], 'total': 0};
+          }
+          fileLoads++;
+          return [
+            {
+              'id': 'photo',
+              'text': '📎 Фото.png · 1 КБ',
+              'user': {'id': 'alex', 'name': 'Александра'},
+            },
+            {
+              'id': 'doc',
+              'text': '📎 Доклад.pdf · 1 КБ',
+              'user': {'id': 'tim', 'name': 'Тимур'},
+            },
+            {'id': 'link', 'text': 'https://example.com'},
+          ];
+        });
+      addTearDown(dio.close);
+      sl.registerSingleton<StorageRepository>(
+        StorageRepositoryImpl(dio, const FlutterSecureStorage()),
+      );
+      addTearDown(() => sl.reset());
+
+      await tester.pumpWidget(
+        const MaterialApp(home: StorageScreen(scope: chat)),
+      );
+      await tester.pumpAndSettle();
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(scaffold.floatingActionButton, isNotNull);
+      expect(find.byTooltip('Добавить файл').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Обновить'), findsNothing);
+      final tabs = find.byKey(const Key('chat-storage-tabs'));
+      final segments = find.descendant(
+        of: tabs,
+        matching: find.byType(AppPreferenceSegments<StorageCategory>),
+      );
+      expect(segments, findsOneWidget);
+      expect(
+        tester
+            .widget<AppPreferenceSegments<StorageCategory>>(segments)
+            .options
+            .values,
+        ['Медиа', 'Документы', 'Ссылки', 'Избранное', 'Резюме встреч'],
+      );
+      expect(find.text('Фото.png'), findsOneWidget);
+      final native = find.byType(LiquidGlassSegmentedControl);
+      if (native.evaluate().isNotEmpty) {
+        final control = tester.widget<LiquidGlassSegmentedControl>(native);
+        expect(control.segments, hasLength(5));
+        control.onChanged!(1);
+      } else {
+        await tester.ensureVisible(find.text('Документы'));
+        await tester.tap(find.text('Документы'));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Доклад.pdf'), findsOneWidget);
+      expect(find.text('Фото.png'), findsNothing);
+
+      await tester.tap(find.byTooltip('Списком'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Доклад.pdf'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Фильтр по автору'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Александра'));
+      await tester.pumpAndSettle();
+      expect(find.text('Здесь пока нет файлов'), findsOneWidget);
+      final refresh = find.byKey(const Key('storage-pull-to-refresh'));
+      await tester.drag(refresh, const Offset(0, 300));
+      await tester.pumpAndSettle();
+      expect(fileLoads, 2);
+
+      if (native.evaluate().isNotEmpty) {
+        expect(
+          tester.widget<LiquidGlassSegmentedControl>(native).selectedIndex,
+          1,
+        );
+        tester.widget<LiquidGlassSegmentedControl>(native).onChanged!(4);
+      } else {
+        final summaries = find.text('Резюме встреч');
+        await tester.ensureVisible(summaries);
+        await tester.pumpAndSettle();
+        expect(summaries.hitTestable(), findsOneWidget);
+        await tester.tap(summaries);
+      }
+      await tester.pumpAndSettle();
+      expect(summaryLoads, 1);
+      await tester.drag(refresh, const Offset(0, 300));
+      await tester.pumpAndSettle();
+      expect(summaryLoads, 2);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+
   testWidgets(
     'tapping a project image opens preview using the original attachment',
     (tester) async {

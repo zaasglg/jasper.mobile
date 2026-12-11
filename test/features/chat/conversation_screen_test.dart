@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:go_router/go_router.dart';
+import 'package:jospar/core/storage/workspace_selection_storage.dart';
+import 'package:jospar/features/storage/domain/entities/storage_enums.dart';
+import 'package:jospar/features/storage/domain/entities/storage_scope.dart';
 import 'package:jospar/core/di/service_locator.dart';
 import 'package:jospar/features/profile/domain/repositories/profile_repository.dart';
 import 'package:jospar/features/profile/domain/entities/user_profile.dart';
@@ -44,14 +49,64 @@ void main() {
     expect(find.byKey(const Key('voice-record')), findsOneWidget);
 
     await tester.tap(camera);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-    expect(tester.widget<VideoNoteCapture>(capture).quickTap, isTrue);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final recorder = tester.widget<VideoNoteCapture>(capture);
+    expect(recorder.quickTap, isTrue);
+    expect(recorder.sendOnStop, isTrue);
+    expect(recorder.glassBackground, isTrue);
+    final dialog = tester.widget<Dialog>(find.byType(Dialog));
+    expect(dialog.backgroundColor, Colors.transparent);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(capture, findsNothing);
     expect(camera, findsOneWidget);
   });
+
+  for (final (offset, action) in [
+    (Offset.zero, VideoNoteHoldAction.release),
+    (const Offset(-80, 0), VideoNoteHoldAction.cancel),
+    (const Offset(0, -80), VideoNoteHoldAction.lock),
+  ]) {
+    testWidgets('chat camera hold forwards $action', (tester) async {
+      const chat = ChatConversationModel(
+        id: 'peer',
+        threadId: 'dm:me:peer',
+        title: 'Собеседник',
+        isChannel: false,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider(
+            create: (_) =>
+                ConversationCubit(_BlockChatRepository(), chat)..load(),
+            child: const ConversationScreen(conversation: chat),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('conversation-video-note'))),
+      );
+      await tester.pump(const Duration(milliseconds: 550));
+      final capture = find.byType(VideoNoteCapture);
+      expect(capture, findsOneWidget);
+      final recorder = tester.widget<VideoNoteCapture>(capture);
+      expect(recorder.sendOnStop, isTrue);
+      final hold = recorder.holdAction!;
+      expect(hold.value, VideoNoteHoldAction.holding);
+      await gesture.moveBy(offset);
+      await gesture.up();
+      expect(hold.value, action);
+      await tester.pump();
+      if (action == VideoNoteHoldAction.lock) {
+        expect(capture, findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+      }
+      expect(capture, findsNothing);
+    });
+  }
 
   testWidgets('chat list row can block and unblock a direct contact', (
     tester,
@@ -150,6 +205,160 @@ void main() {
       );
     },
   );
+
+  testWidgets('chat header opens contact details from the name and avatar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    sl.registerSingleton<CallCubit>(_HeaderCallCubit());
+    addTearDown(() => sl.unregister<CallCubit>());
+
+    const chat = ChatConversationModel(
+      id: 'peer',
+      threadId: 'dm:me:peer',
+      title: 'Александра Константинова',
+      isChannel: false,
+      username: 'alex',
+      email: 'alex@example.test',
+      isOnline: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.8)),
+          child: child!,
+        ),
+        home: BlocProvider(
+          create: (_) =>
+              ConversationCubit(_BlockChatRepository(), chat)..load(),
+          child: const ConversationScreen(conversation: chat),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<AppBar>(find.byType(AppBar))
+          .systemOverlayStyle
+          ?.statusBarIconBrightness,
+      Brightness.dark,
+    );
+    final header = find.byKey(const Key('conversation-contact-info'));
+    final avatar = find.descendant(
+      of: header,
+      matching: find.byType(UserAvatar),
+    );
+    final name = find.descendant(of: header, matching: find.text(chat.title));
+    for (final target in [name, avatar]) {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      final page = find.byKey(const Key('contact-info-page'));
+      expect(page, findsOneWidget);
+      expect(tester.getSize(page), const Size(320, 700));
+      expect(find.byType(BottomSheet), findsNothing);
+      final calls = find.byKey(const Key('contact-info-call-actions'));
+      final menu = find.byKey(const Key('contact-info-menu'));
+      expect(
+        find.descendant(of: calls, matching: find.byType(IconButton)),
+        findsNWidgets(2),
+      );
+      expect(
+        find.descendant(of: page, matching: find.text(chat.title)),
+        findsOneWidget,
+      );
+      expect(find.text('@alex'), findsOneWidget);
+      expect(find.text('alex@example.test'), findsOneWidget);
+      expect(
+        find.descendant(of: page, matching: find.text('в сети')),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        menu,
+        150,
+        scrollable: find
+            .descendant(of: page, matching: find.byType(Scrollable))
+            .first,
+      );
+      expect(
+        find.descendant(
+          of: menu,
+          matching: find.byKey(const Key('contact-info-storage')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('mention-open-chat')), findsNothing);
+      await tester.tap(find.byKey(const Key('contact-info-back')));
+      await tester.pumpAndSettle();
+      expect(page, findsNothing);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('contact page opens storage for the current conversation', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'selected_workspace_id': 'workspace',
+    });
+    sl.registerSingleton<WorkspaceSelectionStorage>(
+      const WorkspaceSelectionStorage(FlutterSecureStorage()),
+    );
+    addTearDown(() => sl.unregister<WorkspaceSelectionStorage>());
+    const chat = ChatConversationModel(
+      id: 'peer',
+      threadId: 'dm:me:peer',
+      title: 'Собеседник',
+      isChannel: false,
+    );
+    StorageScope? scope;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => BlocProvider(
+            create: (_) =>
+                ConversationCubit(_BlockChatRepository(), chat)..load(),
+            child: const ConversationScreen(conversation: chat),
+          ),
+        ),
+        GoRoute(
+          path: '/storage',
+          builder: (_, state) {
+            scope = state.extra! as StorageScope;
+            return const Scaffold(body: Text('Кладовка переписки'));
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('conversation-contact-info')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('contact-info-storage')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Кладовка переписки'), findsOneWidget);
+    expect(find.byKey(const Key('contact-info-page')), findsNothing);
+    expect(scope?.source, StorageSource.chat);
+    expect(scope?.id, chat.threadId);
+    expect(scope?.workspaceId, 'workspace');
+
+    router.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('conversation-contact-info')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Поиск в переписке'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('contact-info-page')), findsNothing);
+    expect(find.byKey(const Key('conversation-search')), findsOneWidget);
+  });
 
   testWidgets(
     'direct contact block in the more menu uses confirmation and restores the composer',

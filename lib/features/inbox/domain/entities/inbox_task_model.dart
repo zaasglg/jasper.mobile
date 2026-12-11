@@ -1,4 +1,5 @@
 import 'inbox_task_detail.dart';
+import 'inbox_voice_clip.dart';
 import 'package:equatable/equatable.dart';
 
 class InboxTaskModel extends Equatable {
@@ -30,6 +31,13 @@ class InboxTaskModel extends Equatable {
   final InboxTaskDetail detail;
   final String? start, end;
   final String priority;
+
+  Iterable<InboxVoiceClip> get voiceClips {
+    final files = detail.unknownDetailFields['files'];
+    return files is List
+        ? files.whereType<Map>().map(InboxVoiceClip.fromAttachment).nonNulls
+        : const [];
+  }
 
   InboxTaskModel copyWith({
     String? id,

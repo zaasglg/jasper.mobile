@@ -53,26 +53,31 @@ void main() {
     tester,
   ) async {
     GoogleFonts.config.allowRuntimeFetching = false;
-    Future<void> show(int minutes, {bool enabled = true}) => tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TaskCard(
-            task: ProjectTaskDto.fromJson({
-              'id': 't',
-              'est': 1,
-              'isTimingEnabled': enabled,
-              'detail': {'estimateMinutes': minutes},
-            }).toEntity(),
+    Future<void> show(int? minutes, {bool enabled = true, int elapsedMs = 0}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: TaskCard(
+                task: ProjectTaskDto.fromJson({
+                  'id': 't',
+                  'est': 1,
+                  'isTimingEnabled': enabled,
+                  'timerElapsedMs': elapsedMs,
+                  'detail': {'estimateMinutes': ?minutes},
+                }).toEntity(),
+              ),
+            ),
           ),
-        ),
-      ),
-    );
-    await show(0);
+        );
+    await show(0, elapsedMs: 61000);
     expect(find.text('1 мин'), findsNothing);
+    await show(null);
     expect(find.text('60 мин'), findsNothing);
     await show(30);
     expect(find.text('30 мин'), findsOneWidget);
-    await show(30, enabled: false);
+    await show(1);
+    expect(find.text('1 мин'), findsOneWidget);
+    await show(30, enabled: false, elapsedMs: 61000);
     expect(find.text('30 мин'), findsNothing);
   });
 
@@ -93,6 +98,7 @@ void main() {
       resourceCount: 2,
       estimate: 1,
       detail: ProjectTaskDetailSnapshot(
+        unknownDetailFields: {'estimateMinutes': 60},
         cover: ProjectTaskCover(type: 'color', color: '#123456'),
       ),
       epics: [TaskEpicModel(id: 'e', name: 'Эпик')],

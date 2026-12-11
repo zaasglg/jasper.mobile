@@ -144,6 +144,36 @@ final appRouter = GoRouter(
       ),
     ),
     GoRoute(
+      path: '/activity/project/:projectId',
+      redirect: (_, state) =>
+          state.extra is ProjectModel ? null : '/activity/notifications',
+      builder: (context, state) {
+        final project = state.extra! as ProjectModel;
+        final projectId = state.pathParameters['projectId']!;
+        return MultiBlocProvider(
+          providers: [
+            BlocProvider<WorkspaceCubit>(
+              create: (_) => sl<WorkspaceCubit>()..load(),
+            ),
+            BlocProvider<ProfileCubit>(
+              create: (_) => sl<ProfileCubit>()..load(),
+            ),
+            BlocProvider<ProjectsCubit>(
+              create: (_) =>
+                  sl<ProjectsCubit>()..loadForWorkspace(project.workspaceId),
+            ),
+            BlocProvider<KanbanCubit>(
+              create: (_) => sl<KanbanCubit>()..load(projectId),
+            ),
+          ],
+          child: ProjectDetailsScreen(
+            projectId: projectId,
+            initialProject: project,
+          ),
+        );
+      },
+    ),
+    GoRoute(
       path: '/projects/:id/participants',
       builder: (context, state) =>
           ProjectParticipantsScreen(id: state.pathParameters['id']!),
@@ -295,9 +325,14 @@ final appRouter = GoRouter(
       path: '/tasks/:taskId',
       builder: (context, state) {
         final taskId = state.pathParameters['taskId'] ?? '';
-        final task = state.extra is ProjectTaskModel
-            ? state.extra! as ProjectTaskModel
-            : null;
+        final (task, board) = switch (state.extra) {
+          (final ProjectTaskModel task, final KanbanCubit board) => (
+            task,
+            board,
+          ),
+          final ProjectTaskModel task => (task, null),
+          _ => (null, null),
+        };
         // Task details is a root route outside MainShell, so its shared
         // dashboard header needs its own workspace and profile providers.
         return MultiBlocProvider(
@@ -331,6 +366,7 @@ final appRouter = GoRouter(
             child: TaskDetailsScreen(
               taskId: taskId,
               task: task,
+              board: board,
               focusDiscussion: state.uri.queryParameters['reply'] == '1',
             ),
           ),

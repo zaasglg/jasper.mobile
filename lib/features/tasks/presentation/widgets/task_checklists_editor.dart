@@ -20,31 +20,13 @@ import '../cubit/task_details_cubit.dart';
 
 enum _ItemField { text, assignees, dueDate }
 
-String _id() => 'check_${DateTime.now().microsecondsSinceEpoch}';
+const _childIndent = 28.0;
 
-Future<String?> _askName(BuildContext context, String title, String initial) =>
-    showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      backgroundColor: AppColors.of(context).canvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-      ),
-      builder: (_) => _NameSheet(title: title, initial: initial),
-    );
+/// Where elements are stored. Checklists and sections are not shown to the user.
+typedef _Location = ({String listId, String? sectionId});
 
-Future<bool> _confirm(BuildContext context, String title) =>
-    showAppConfirmation(
-      context,
-      title,
-      tr(context, 'Это действие нельзя отменить.'),
-      confirmLabel: 'Удалить',
-      destructive: true,
-    );
-
-class TaskChecklistsEditor extends StatelessWidget {
+/// All elements of a task as one list with one level of nesting.
+class TaskChecklistsEditor extends StatefulWidget {
   const TaskChecklistsEditor({
     super.key,
     required this.checklists,
@@ -54,56 +36,21 @@ class TaskChecklistsEditor extends StatelessWidget {
   });
   final List<TaskChecklistModel> checklists;
   final bool enabled;
+
+  /// Opens the input for a new top-level element.
   final bool showCreation;
   final VoidCallback? onCloseCreation;
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (showCreation)
-        ChecklistQuickAdd(
-          key: const ValueKey('new-checklist-inline'),
-          label: tr(context, 'Добавить чек-лист'),
-          hint: tr(context, 'Название чек-листа'),
-          initiallyOpen: true,
-          enabled: enabled,
-          onClose: onCloseCreation,
-          onSubmit: (name) async {
-            final cubit = context.read<TaskDetailsCubit>();
-            await cubit.addChecklist(name: name);
-            final saved =
-                !cubit.isClosed && cubit.state.actionErrorMessage == null;
-            if (saved && context.mounted) onCloseCreation?.call();
-            return saved;
-          },
-        ),
-      if (checklists.isEmpty && !showCreation)
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Text(
-            tr(context, 'Нет чек-листов. Добавьте первый кнопкой «+».'),
-            style: TextStyle(color: AppColors.of(context).muted),
-          ),
-        ),
-      for (final list in checklists)
-        _ListCard(key: ValueKey(list.id), list: list, enabled: enabled),
-    ],
-  );
+  State<TaskChecklistsEditor> createState() => _TaskChecklistsEditorState();
 }
 
-class _ListCard extends StatefulWidget {
-  const _ListCard({super.key, required this.list, required this.enabled});
-  final TaskChecklistModel list;
-  final bool enabled;
+class _TaskChecklistsEditorState extends State<TaskChecklistsEditor> {
+  final _scheduled = <(_Location, String)>{};
+  final _collapsed = <(_Location, String)>{};
+  (_Location, String)? _childDraft;
 
-  @override
-  State<_ListCard> createState() => _ListCardState();
-}
-
-class _ListCardState extends State<_ListCard> {
-  TaskChecklistModel get list => widget.list;
   bool get enabled => widget.enabled;
-  final _scheduled = <(String?, String)>{};
 
   PlannerChecklistRepository? get _planner {
     if (!sl.isRegistered<PlannerRepository>()) return null;
@@ -113,11 +60,33 @@ class _ListCardState extends State<_ListCard> {
         : null;
   }
 
-  Future<void> _scheduleItem(
-    BuildContext context,
-    TaskChecklistItemModel item,
-    String? sectionId,
-  ) async {
+  List<(_Location, List<TaskChecklistItemModel>)> get _groups => [
+    for (final list in widget.checklists) ...[
+      ((listId: list.id, sectionId: null), list.items),
+      for (final section in list.sections)
+        ((listId: list.id, sectionId: section.id), section.items),
+    ],
+  ];
+
+  Future<void> _changeItems(
+    TaskDetailsCubit cubit,
+    _Location at,
+    List<TaskChecklistItemModel> Function(List<TaskChecklistItemModel>) change,
+  ) => cubit.modifyChecklist(
+    at.listId,
+    (list) => at.sectionId == null
+        ? list.copyWith(items: change(list.items))
+        : list.copyWith(
+            sections: [
+              for (final section in list.sections)
+                section.id == at.sectionId
+                    ? section.copyWith(items: change(section.items))
+                    : section,
+            ],
+          ),
+  );
+
+  Future<void> _scheduleItem(_Location at, TaskChecklistItemModel item) async {
     final repository = _planner;
     final task = context.read<TaskDetailsCubit>().state.task;
     if (repository == null || task == null || item.text.trim().isEmpty) return;
@@ -133,107 +102,22 @@ class _ListCardState extends State<_ListCard> {
         source: PlannerChecklistSource(
           taskId: task.id,
           projectId: task.projectId,
-          checklistId: list.id,
+          checklistId: at.listId,
           itemId: item.id,
-          sectionId: sectionId,
+          sectionId: at.sectionId,
         ),
         text: item.text,
         dueDate: item.dueDate,
       ),
     );
     if (saved == true && mounted) {
-      setState(() => _scheduled.add((sectionId, item.id)));
+      setState(() => _scheduled.add((at, item.id)));
     }
-  }
-
-  Future<void> _change(
-    BuildContext context,
-    TaskChecklistModel Function(TaskChecklistModel) transform,
-  ) => context.read<TaskDetailsCubit>().modifyChecklist(list.id, transform);
-
-  Future<void> _rename(
-    BuildContext context, {
-    TaskChecklistSectionModel? section,
-  }) async {
-    final cubit = context.read<TaskDetailsCubit>();
-    final name = await _askName(
-      context,
-      section == null
-          ? tr(context, 'Название чек-листа')
-          : tr(context, 'Название раздела'),
-      section?.name ?? list.name,
-    );
-    if (name == null || cubit.isClosed) return;
-    await cubit.modifyChecklist(
-      list.id,
-      (current) => section == null
-          ? current.copyWith(name: name)
-          : current.copyWith(
-              sections: [
-                for (final value in current.sections)
-                  value.id == section.id ? value.copyWith(name: name) : value,
-              ],
-            ),
-    );
-  }
-
-  Future<void> _showAddItem(BuildContext context, {String? sectionId}) =>
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        isDismissible: false,
-        enableDrag: false,
-        backgroundColor: AppColors.of(context).canvas,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-        ),
-        builder: (_) => _NameSheet(
-          title: tr(context, 'Добавить пункт'),
-          initial: '',
-          onSubmit: (text) => _addItem(context, text, sectionId: sectionId),
-        ),
-      );
-
-  Future<bool> _addItem(
-    BuildContext context,
-    String text, {
-    String? sectionId,
-  }) async {
-    if (!context.mounted) return false;
-    final cubit = context.read<TaskDetailsCubit>();
-    final current = cubit.state.detail.checklists
-        .where((entry) => entry.id == list.id)
-        .firstOrNull;
-    if (cubit.isClosed ||
-        cubit.state.isSaving ||
-        current == null ||
-        (sectionId != null &&
-            !current.sections.any((section) => section.id == sectionId))) {
-      return false;
-    }
-    final item = TaskChecklistItemModel(id: _id(), text: text);
-    await cubit.modifyChecklist(
-      list.id,
-      (current) => sectionId == null
-          ? current.copyWith(items: [...current.items, item])
-          : current.copyWith(
-              sections: [
-                for (final section in current.sections)
-                  section.id == sectionId
-                      ? section.copyWith(items: [...section.items, item])
-                      : section,
-              ],
-            ),
-    );
-    return !cubit.isClosed && cubit.state.actionErrorMessage == null;
   }
 
   Future<void> _editItem(
-    BuildContext context, {
-    required TaskChecklistItemModel item,
-    String? sectionId,
+    _Location at,
+    TaskChecklistItemModel item, {
     _ItemField field = _ItemField.text,
   }) async {
     final cubit = context.read<TaskDetailsCubit>();
@@ -249,483 +133,347 @@ class _ListCardState extends State<_ListCard> {
       builder: (_) => _ItemEditor(item: item, cubit: cubit, field: field),
     );
     if (result == null || cubit.isClosed) return;
-    List<TaskChecklistItemModel> change(List<TaskChecklistItemModel> values) =>
-        [
-          for (final value in values)
-            if (value.id != item.id)
-              value
-            else
-              switch (field) {
-                _ItemField.text => value.copyWith(text: result.text),
-                _ItemField.assignees => value.copyWith(
-                  assigneeIds: result.assigneeIds,
-                ),
-                _ItemField.dueDate => value.copyWith(dueDate: result.dueDate),
-              },
-        ];
-    await cubit.modifyChecklist(
-      list.id,
-      (current) => sectionId == null
-          ? current.copyWith(items: change(current.items))
-          : current.copyWith(
-              sections: [
-                for (final section in current.sections)
-                  section.id == sectionId
-                      ? section.copyWith(items: change(section.items))
-                      : section,
-              ],
-            ),
+    await _changeItems(
+      cubit,
+      at,
+      (values) => [
+        for (final value in values)
+          if (value.id != item.id)
+            value
+          else
+            switch (field) {
+              _ItemField.text => value.copyWith(text: result.text),
+              _ItemField.assignees => value.copyWith(
+                assigneeIds: result.assigneeIds,
+              ),
+              _ItemField.dueDate => value.copyWith(dueDate: result.dueDate),
+            },
+      ],
     );
   }
 
-  Future<void> _deleteItem(BuildContext context, String itemId) async {
+  Future<void> _deleteItem(_Location at, ChecklistRow row) async {
     final cubit = context.read<TaskDetailsCubit>();
-    if (!await _confirm(context, tr(context, 'Удалить пункт?')) ||
-        cubit.isClosed) {
-      return;
-    }
-    await cubit.modifyChecklist(
-      list.id,
-      (current) => current.copyWith(
-        items: current.items.where((item) => item.id != itemId).toList(),
-        sections: [
-          for (final section in current.sections)
-            section.copyWith(
-              items: section.items.where((item) => item.id != itemId).toList(),
-            ),
-        ],
+    final confirmed = await showAppConfirmation(
+      context,
+      tr(context, 'Удалить пункт?'),
+      tr(
+        context,
+        row.childCount > 0
+            ? 'Вложенные элементы тоже будут удалены.'
+            : 'Это действие нельзя отменить.',
       ),
+      confirmLabel: 'Удалить',
+      destructive: true,
+    );
+    if (!confirmed || cubit.isClosed) return;
+    await _changeItems(
+      cubit,
+      at,
+      (values) => removeItemTree(values, row.item.id),
     );
   }
 
-  List<T> _move<T>(List<T> values, int index, int direction) {
-    final result = [...values];
-    final target = index + direction;
-    if (index < 0 || target < 0 || target >= values.length) return result;
-    result.insert(target, result.removeAt(index));
+  Widget _rootInput() => ChecklistQuickAdd(
+    // A new key reopens the input when the section header asks for it.
+    key: ValueKey('new-element-${widget.showCreation}'),
+    label: 'Добавить элемент',
+    hint: 'Новый элемент...',
+    initiallyOpen: widget.showCreation,
+    enabled: enabled,
+    onClose: widget.onCloseCreation,
+    onSubmit: (text) => context.read<TaskDetailsCubit>().addChecklistItem(text),
+  );
+
+  Widget _childInput(_Location at, String parentId) => _Branch(
+    // Keeps the typed text and focus while rows are inserted above.
+    key: ValueKey(('child-input', at, parentId)),
+    child: ChecklistQuickAdd(
+      key: ValueKey(('new-child', at, parentId)),
+      label: 'Добавить вложенный элемент',
+      hint: 'Новый вложенный элемент...',
+      initiallyOpen: true,
+      compact: true,
+      enabled: enabled,
+      onClose: () => setState(() => _childDraft = null),
+      onSubmit: (text) => context.read<TaskDetailsCubit>().addChecklistItem(
+        text,
+        listId: at.listId,
+        sectionId: at.sectionId,
+        parentId: parentId,
+      ),
+    ),
+  );
+
+  List<Widget> _rows() {
+    final result = <Widget>[];
+    for (final (at, items) in _groups) {
+      final rows = checklistRows(
+        items,
+        collapsed: {
+          for (final (location, id) in _collapsed)
+            if (location == at) id,
+        },
+      );
+      final siblings = <String?, List<String>>{};
+      for (final row in rows) {
+        siblings
+            .putIfAbsent(row.isChild ? row.item.parentId : null, () => [])
+            .add(row.item.id);
+      }
+      for (var i = 0; i < rows.length; i++) {
+        final row = rows[i];
+        final level = siblings[row.isChild ? row.item.parentId : null]!;
+        if (result.isNotEmpty && !row.isChild) {
+          result.add(const _ChecklistItemDivider());
+        }
+        final widgetRow = _item(at, row, level.indexOf(row.item.id), level);
+        result.add(
+          row.isChild
+              ? _Branch(key: ValueKey((at, row.item.id)), child: widgetRow)
+              : KeyedSubtree(
+                  key: ValueKey((at, row.item.id)),
+                  child: widgetRow,
+                ),
+        );
+        // The child input closes the branch of its parent.
+        final draft = _childDraft;
+        final parentId = row.isChild ? row.item.parentId! : row.item.id;
+        final endsBranch = i + 1 == rows.length || !rows[i + 1].isChild;
+        if (endsBranch && draft == (at, parentId)) {
+          result.add(_childInput(at, parentId));
+        }
+      }
+    }
     return result;
   }
 
-  Future<void> _moveItem(
-    BuildContext context,
-    String itemId,
-    String? sectionId,
-    int direction,
-  ) => _change(context, (current) {
-    List<TaskChecklistItemModel> move(List<TaskChecklistItemModel> values) =>
-        _move(
-          values,
-          values.indexWhere((item) => item.id == itemId),
-          direction,
-        );
-    return sectionId == null
-        ? current.copyWith(items: move(current.items))
-        : current.copyWith(
-            sections: [
-              for (final section in current.sections)
-                section.id == sectionId
-                    ? section.copyWith(items: move(section.items))
-                    : section,
-            ],
-          );
-  });
-
-  Widget _item(
-    BuildContext context,
-    TaskChecklistItemModel item,
-    int index,
-    int length, {
-    String? sectionId,
-  }) => Row(
-    key: ValueKey(item.id),
-    crossAxisAlignment: CrossAxisAlignment.center,
-    children: [
-      SizedBox.square(
-        dimension: 44,
-        child: Checkbox(
-          value: item.done,
-          shape: const CircleBorder(),
-          side: BorderSide(color: AppColors.of(context).muted),
-          activeColor: AppColors.of(context).accent,
-          checkColor: AppColors.of(context).onAccent,
-          onChanged: enabled
-              ? (_) => context.read<TaskDetailsCubit>().toggleChecklistItem(
-                  list.id,
-                  item.id,
-                )
-              : null,
+  Widget _item(_Location at, ChecklistRow row, int index, List<String> level) {
+    final item = row.item;
+    final colors = AppColors.of(context);
+    final collapsed = _collapsed.contains((at, item.id));
+    return Row(
+      children: [
+        SizedBox.square(
+          dimension: 44,
+          child: Checkbox(
+            value: item.done,
+            shape: const CircleBorder(),
+            side: BorderSide(color: colors.muted),
+            activeColor: colors.accent,
+            checkColor: colors.onAccent,
+            onChanged: enabled
+                ? (_) => context.read<TaskDetailsCubit>().toggleChecklistItem(
+                    at.listId,
+                    item.id,
+                  )
+                : null,
+          ),
         ),
-      ),
-      Expanded(
-        child: InkWell(
-          onTap: enabled
-              ? () => _editItem(context, item: item, sectionId: sectionId)
-              : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.text,
-                  style: TextStyle(
-                    height: 1.35,
-                    color: item.done
-                        ? AppColors.of(context).muted
-                        : AppColors.of(context).ink,
-                  ),
-                ),
-                if (item.dueDate != null)
+        Expanded(
+          child: InkWell(
+            onTap: enabled ? () => _editItem(at, item) : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    '${item.dueDate!.day}.${item.dueDate!.month}.${item.dueDate!.year}',
+                    item.text,
                     style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.of(context).muted,
+                      height: 1.35,
+                      color: item.done ? colors.muted : colors.ink,
                     ),
                   ),
-                if (item.assigneeIds.isNotEmpty)
-                  Text(
-                    item.assigneeIds
-                        .map(
-                          (id) =>
-                              context
-                                  .read<TaskDetailsCubit>()
-                                  .state
-                                  .task
-                                  ?.assignees
-                                  .where((user) => user.userId == id)
-                                  .firstOrNull
-                                  ?.name ??
-                              tr(context, 'Исполнитель'),
-                        )
-                        .join(', '),
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.of(context).muted,
+                  if (item.dueDate != null)
+                    Text(
+                      '${item.dueDate!.day}.${item.dueDate!.month}.${item.dueDate!.year}',
+                      style: TextStyle(fontSize: 11, color: colors.muted),
                     ),
-                  ),
-              ],
+                  if (item.assigneeIds.isNotEmpty)
+                    Text(
+                      item.assigneeIds
+                          .map(
+                            (id) =>
+                                context
+                                    .read<TaskDetailsCubit>()
+                                    .state
+                                    .task
+                                    ?.assignees
+                                    .where((user) => user.userId == id)
+                                    .firstOrNull
+                                    ?.name ??
+                                tr(context, 'Исполнитель'),
+                          )
+                          .join(', '),
+                      style: TextStyle(fontSize: 11, color: colors.muted),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-      AppActionMenuButton<String>(
-        title: item.text,
-        grouped: true,
-        tooltip: tr(context, 'Действия пункта'),
-        enabled: enabled,
-        onSelected: (action) async {
-          switch (action) {
-            case 'assignees':
-            case 'due':
-              await _editItem(
-                context,
-                item: item,
-                sectionId: sectionId,
-                field: action == 'assignees'
-                    ? _ItemField.assignees
-                    : _ItemField.dueDate,
-              );
-            case 'planner':
-              await _scheduleItem(context, item, sectionId);
-            case 'delete':
-              await _deleteItem(context, item.id);
-            case 'up':
-            case 'down':
-              await _moveItem(
-                context,
-                item.id,
-                sectionId,
-                action == 'up' ? -1 : 1,
-              );
-          }
-        },
-        groups: [
-          [
-            AppMenuAction(
-              value: 'assignees',
-              label: tr(context, 'Участники'),
-              icon: LucideIcons.users,
-              opensSubmenu: true,
+        if (row.childCount > 0)
+          IconButton(
+            tooltip: tr(
+              context,
+              collapsed ? 'Развернуть вложенные' : 'Свернуть вложенные',
             ),
-            AppMenuAction(
-              value: 'due',
-              label: tr(context, 'Срок'),
-              icon: LucideIcons.calendarDays,
-              opensSubmenu: true,
+            visualDensity: VisualDensity.compact,
+            onPressed: () => setState(() {
+              if (!_collapsed.remove((at, item.id))) {
+                _collapsed.add((at, item.id));
+              }
+            }),
+            icon: Icon(
+              collapsed ? LucideIcons.chevronRight : LucideIcons.chevronDown,
+              size: 18,
+              color: colors.muted,
             ),
-            if (_planner != null)
+          ),
+        if (!row.isChild)
+          IconButton(
+            tooltip: tr(context, 'Добавить вложенный элемент'),
+            visualDensity: VisualDensity.compact,
+            onPressed: enabled
+                ? () => setState(() {
+                    _collapsed.remove((at, item.id));
+                    _childDraft = (at, item.id);
+                  })
+                : null,
+            icon: Icon(LucideIcons.plus, size: 18, color: colors.muted),
+          ),
+        AppActionMenuButton<String>(
+          title: item.text,
+          grouped: true,
+          tooltip: tr(context, 'Действия пункта'),
+          enabled: enabled,
+          onSelected: (action) async {
+            switch (action) {
+              case 'assignees':
+                await _editItem(at, item, field: _ItemField.assignees);
+              case 'due':
+                await _editItem(at, item, field: _ItemField.dueDate);
+              case 'planner':
+                await _scheduleItem(at, item);
+              case 'delete':
+                await _deleteItem(at, row);
+              case 'up':
+              case 'down':
+                await _changeItems(
+                  context.read<TaskDetailsCubit>(),
+                  at,
+                  (values) =>
+                      moveSibling(values, item.id, action == 'up' ? -1 : 1),
+                );
+            }
+          },
+          groups: [
+            [
               AppMenuAction(
-                value: 'planner',
-                label: tr(
-                  context,
-                  _scheduled.contains((sectionId, item.id))
-                      ? 'В ежедневнике'
-                      : 'Добавить в ежедневник',
-                ),
-                icon: _scheduled.contains((sectionId, item.id))
-                    ? LucideIcons.check
-                    : LucideIcons.calendarPlus,
-                enabled:
-                    !_scheduled.contains((sectionId, item.id)) &&
-                    item.text.trim().isNotEmpty,
+                value: 'assignees',
+                label: tr(context, 'Участники'),
+                icon: LucideIcons.users,
                 opensSubmenu: true,
               ),
+              AppMenuAction(
+                value: 'due',
+                label: tr(context, 'Срок'),
+                icon: LucideIcons.calendarDays,
+                opensSubmenu: true,
+              ),
+              if (_planner != null)
+                AppMenuAction(
+                  value: 'planner',
+                  label: tr(
+                    context,
+                    _scheduled.contains((at, item.id))
+                        ? 'В ежедневнике'
+                        : 'Добавить в ежедневник',
+                  ),
+                  icon: _scheduled.contains((at, item.id))
+                      ? LucideIcons.check
+                      : LucideIcons.calendarPlus,
+                  enabled:
+                      !_scheduled.contains((at, item.id)) &&
+                      item.text.trim().isNotEmpty,
+                  opensSubmenu: true,
+                ),
+            ],
+            [
+              AppMenuAction(
+                value: 'up',
+                label: tr(context, 'Выше'),
+                icon: LucideIcons.arrowUp,
+                enabled: index > 0,
+              ),
+              AppMenuAction(
+                value: 'down',
+                label: tr(context, 'Ниже'),
+                icon: LucideIcons.arrowDown,
+                enabled: index < level.length - 1,
+              ),
+            ],
+            [
+              AppMenuAction(
+                value: 'delete',
+                label: tr(context, 'Удалить'),
+                icon: LucideIcons.trash2,
+                destructive: true,
+              ),
+            ],
           ],
-          [
-            AppMenuAction(
-              value: 'up',
-              label: tr(context, 'Выше'),
-              icon: LucideIcons.arrowUp,
-              enabled: index > 0,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows();
+    return Container(
+      key: const Key('task-checklist-card'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: AppColors.of(context).subtleSurface,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (rows.isEmpty && !widget.showCreation)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                tr(context, 'Нет элементов. Добавьте первый кнопкой «+».'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.of(context).muted),
+              ),
             ),
-            AppMenuAction(
-              value: 'down',
-              label: tr(context, 'Ниже'),
-              icon: LucideIcons.arrowDown,
-              enabled: index < length - 1,
-            ),
-          ],
-          [
-            AppMenuAction(
-              value: 'delete',
-              label: tr(context, 'Удалить'),
-              icon: LucideIcons.trash2,
-              destructive: true,
-            ),
-          ],
+          ...rows,
+          _rootInput(),
         ],
       ),
-    ],
-  );
+    );
+  }
+}
+
+/// Indents a child and draws the thin guide line of its branch.
+class _Branch extends StatelessWidget {
+  const _Branch({super.key, required this.child});
+  final Widget child;
 
   @override
   Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+    margin: const EdgeInsetsDirectional.only(start: 21),
+    padding: const EdgeInsetsDirectional.only(start: _childIndent - 21),
     decoration: BoxDecoration(
-      color: AppColors.of(context).subtleSurface,
-      borderRadius: BorderRadius.circular(22),
+      border: BorderDirectional(
+        start: BorderSide(color: AppColors.of(context).border),
+      ),
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                list.name,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-            DecoratedBox(
-              decoration: ShapeDecoration(
-                shape: const StadiumBorder(),
-                color: AppColors.of(context).badgeSurface,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Text(
-                  '${list.completed}/${list.total}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.of(context).ink,
-                  ),
-                ),
-              ),
-            ),
-            AppActionMenuButton<String>(
-              title: list.name,
-              grouped: true,
-              tooltip: tr(context, 'Действия чек-листа'),
-              enabled: enabled,
-              onSelected: (action) async {
-                final cubit = context.read<TaskDetailsCubit>();
-                if (action == 'rename') {
-                  await _rename(context);
-                  return;
-                }
-                if (action == 'up' || action == 'down') {
-                  await cubit.moveChecklist(list.id, action == 'up' ? -1 : 1);
-                  return;
-                }
-                if (action == 'delete' &&
-                    await _confirm(
-                      context,
-                      tr(context, 'Удалить чек-лист со всеми пунктами?'),
-                    ) &&
-                    !cubit.isClosed) {
-                  await cubit.deleteChecklist(list.id);
-                }
-              },
-              groups: [
-                [
-                  AppMenuAction(
-                    value: 'rename',
-                    label: tr(context, 'Переименовать'),
-                    icon: LucideIcons.pencil,
-                    opensSubmenu: true,
-                  ),
-                  AppMenuAction(
-                    value: 'up',
-                    label: tr(context, 'Выше'),
-                    icon: LucideIcons.arrowUp,
-                    enabled: true,
-                  ),
-                  AppMenuAction(
-                    value: 'down',
-                    label: tr(context, 'Ниже'),
-                    icon: LucideIcons.arrowDown,
-                    enabled: true,
-                  ),
-                ],
-                [
-                  AppMenuAction(
-                    value: 'delete',
-                    label: tr(context, 'Удалить чек-лист'),
-                    icon: LucideIcons.trash2,
-                    destructive: true,
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-        LinearProgressIndicator(
-          value: list.progress,
-          minHeight: 3,
-          color: AppColors.of(context).accent,
-          borderRadius: BorderRadius.circular(2),
-          backgroundColor: AppColors.of(context).skeletonTrack,
-        ),
-        const SizedBox(height: 6),
-        for (var i = 0; i < list.items.length; i++) ...[
-          if (i > 0) const _ChecklistItemDivider(),
-          _item(context, list.items[i], i, list.items.length),
-        ],
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton.icon(
-            key: ValueKey('add-item-${list.id}'),
-            style: _checklistAddStyle(context),
-            onPressed: enabled ? () => _showAddItem(context) : null,
-            icon: const Icon(LucideIcons.plus, size: AppIconSizes.standard),
-            label: Text(tr(context, 'Добавить пункт')),
-          ),
-        ),
-        for (final section in list.sections) ...[
-          const SizedBox(height: 4),
-          Divider(height: 1, color: AppColors.of(context).border),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  section.name,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-              AppActionMenuButton<String>(
-                title: section.name,
-                grouped: true,
-                tooltip: tr(context, 'Действия раздела'),
-                enabled: enabled,
-                onSelected: (action) async {
-                  if (action == 'rename') {
-                    await _rename(context, section: section);
-                    return;
-                  }
-                  if (action == 'up' || action == 'down') {
-                    await _change(
-                      context,
-                      (current) => current.copyWith(
-                        sections: _move(
-                          current.sections,
-                          current.sections.indexWhere(
-                            (value) => value.id == section.id,
-                          ),
-                          action == 'up' ? -1 : 1,
-                        ),
-                      ),
-                    );
-                    return;
-                  }
-                  if (action == 'delete') {
-                    final cubit = context.read<TaskDetailsCubit>();
-                    if (await _confirm(
-                          context,
-                          tr(context, 'Удалить раздел со всеми пунктами?'),
-                        ) &&
-                        !cubit.isClosed) {
-                      await cubit.modifyChecklist(
-                        list.id,
-                        (current) => current.copyWith(
-                          sections: current.sections
-                              .where((value) => value.id != section.id)
-                              .toList(),
-                        ),
-                      );
-                    }
-                  }
-                },
-                groups: [
-                  [
-                    AppMenuAction(
-                      value: 'rename',
-                      label: tr(context, 'Переименовать'),
-                      icon: LucideIcons.pencil,
-                      opensSubmenu: true,
-                    ),
-                    AppMenuAction(
-                      value: 'up',
-                      label: tr(context, 'Выше'),
-                      icon: LucideIcons.arrowUp,
-                      enabled: true,
-                    ),
-                    AppMenuAction(
-                      value: 'down',
-                      label: tr(context, 'Ниже'),
-                      icon: LucideIcons.arrowDown,
-                      enabled: true,
-                    ),
-                  ],
-                  [
-                    AppMenuAction(
-                      value: 'delete',
-                      label: tr(context, 'Удалить раздел'),
-                      icon: LucideIcons.trash2,
-                      destructive: true,
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-          for (var i = 0; i < section.items.length; i++) ...[
-            if (i > 0) const _ChecklistItemDivider(),
-            _item(
-              context,
-              section.items[i],
-              i,
-              section.items.length,
-              sectionId: section.id,
-            ),
-          ],
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: ValueKey('add-section-item-${section.id}'),
-              style: _checklistAddStyle(context),
-              onPressed: enabled
-                  ? () => _showAddItem(context, sectionId: section.id)
-                  : null,
-              icon: const Icon(LucideIcons.plus, size: AppIconSizes.standard),
-              label: Text(tr(context, 'Добавить пункт в раздел')),
-            ),
-          ),
-        ],
-      ],
-    ),
+    child: child,
   );
 }
 
@@ -960,119 +708,6 @@ class _ChecklistQuickAddState extends State<ChecklistQuickAdd> {
       ),
     );
   }
-}
-
-class _NameSheet extends StatefulWidget {
-  const _NameSheet({required this.title, required this.initial, this.onSubmit});
-  final Future<bool> Function(String)? onSubmit;
-  final String title, initial;
-  @override
-  State<_NameSheet> createState() => _NameSheetState();
-}
-
-class _NameSheetState extends State<_NameSheet> {
-  late final TextEditingController _text = TextEditingController(
-    text: widget.initial,
-  );
-  String? _error;
-  bool _saving = false;
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (_saving) return;
-    final text = _text.text.trim();
-    final submit = widget.onSubmit;
-    if (text.isEmpty) {
-      setState(
-        () => _error = submit == null
-            ? 'Введите название'
-            : 'Введите текст пункта',
-      );
-      return;
-    }
-    if (submit == null) {
-      Navigator.pop(context, text);
-      return;
-    }
-
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    final saved = await submit(text);
-    if (!mounted) return;
-    if (saved) {
-      Navigator.of(context).pop();
-    } else {
-      setState(() {
-        _saving = false;
-        _error = 'Не удалось сохранить изменения';
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
-    child: SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ChecklistSheetHeader(
-              title: widget.title,
-              saveKey: Key(
-                widget.onSubmit == null
-                    ? 'checklist-name-save'
-                    : 'checklist-add-save',
-              ),
-              busy: _saving,
-              onSave: _save,
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-              child: TextField(
-                key: Key(
-                  widget.onSubmit == null
-                      ? 'checklist-name-input'
-                      : 'checklist-add-input',
-                ),
-                enabled: !_saving,
-                controller: _text,
-                autofocus: true,
-                textInputAction: TextInputAction.done,
-                decoration: InputDecoration(
-                  labelText: tr(
-                    context,
-                    widget.onSubmit == null ? 'Название' : 'Текст пункта',
-                  ),
-                  filled: true,
-                  fillColor: AppColors.of(context).subtleSurface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    borderSide: BorderSide.none,
-                  ),
-                  errorText: trn(context, _error),
-                ),
-                onChanged: (_) {
-                  if (_error != null) setState(() => _error = null);
-                },
-                onSubmitted: (_) => _save(),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 }
 
 class _ItemEditor extends StatefulWidget {
@@ -1325,13 +960,11 @@ class _ChecklistSheetHeader extends StatelessWidget {
     required this.title,
     required this.saveKey,
     required this.onSave,
-    this.busy = false,
   });
 
   final String title;
   final Key saveKey;
   final VoidCallback onSave;
-  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -1352,7 +985,7 @@ class _ChecklistSheetHeader extends StatelessWidget {
 
     final cancel = IconButton(
       tooltip: tr(context, 'Отмена'),
-      onPressed: busy ? null : () => Navigator.of(context).pop(),
+      onPressed: () => Navigator.of(context).pop(),
       icon: const Icon(LucideIcons.x, size: 22),
       style: IconButton.styleFrom(
         foregroundColor: colors.ink,
@@ -1362,13 +995,8 @@ class _ChecklistSheetHeader extends StatelessWidget {
     final save = IconButton(
       key: saveKey,
       tooltip: tr(context, 'Сохранить'),
-      onPressed: busy ? null : onSave,
-      icon: busy
-          ? const SizedBox.square(
-              dimension: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(LucideIcons.check, size: 22),
+      onPressed: onSave,
+      icon: const Icon(LucideIcons.check, size: 22),
       style: IconButton.styleFrom(
         foregroundColor: glass ? colors.accent : colors.onAccent,
         backgroundColor: glass ? Colors.transparent : colors.accent,

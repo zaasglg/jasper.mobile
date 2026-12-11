@@ -43,6 +43,10 @@ final class WorkspaceLoaded extends WorkspaceState {
   bool get areAllSelected =>
       workspaces.isNotEmpty && effectiveSelectedIds.length == workspaces.length;
 
+  bool get isAllOptionSelected =>
+      workspaces.isNotEmpty &&
+      (allSelected || (workspaces.length > 1 && areAllSelected));
+
   final bool isCreating;
   final String? creationError;
   final bool isRefreshing;

@@ -8,6 +8,7 @@ import '../../domain/repositories/channel_image_repository.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../widgets/conversation_menu.dart';
 import '../widgets/messenger_refresh_lifecycle.dart';
+import '../../../../core/widgets/app_composer_surface.dart';
 import '../../../../core/widgets/app_form_surface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -53,6 +54,7 @@ class _ChatScreenState extends State<ChatScreen>
   bool _archiveExpanded = false;
   bool _channelsExpanded = true;
   final Set<String> _expandedChannels = {};
+  final Set<String?> _collapsedWorkspaces = {};
   bool _peopleExpanded = true;
 
   @override
@@ -66,11 +68,15 @@ class _ChatScreenState extends State<ChatScreen>
     final colors = Theme.of(context).colorScheme;
     final strings = MessengerListStrings.of(context);
     final workspaceState = context.watch<WorkspaceCubit?>()?.state;
+    final selectedWorkspaceIds = workspaceState is WorkspaceLoaded
+        ? workspaceState.effectiveSelectedIds
+        : const <String>{};
+    final groupChannels = selectedWorkspaceIds.length > 1;
     final workspaceNames = <String, String>{
-      if (workspaceState is WorkspaceLoaded &&
-          workspaceState.effectiveSelectedIds.length > 1)
+      if (workspaceState is WorkspaceLoaded && groupChannels)
         for (final workspace in workspaceState.workspaces)
-          workspace.id: workspace.name,
+          if (selectedWorkspaceIds.contains(workspace.id))
+            workspace.id: workspace.name,
     };
     return Scaffold(
       backgroundColor: colors.surface,
@@ -169,9 +175,8 @@ class _ChatScreenState extends State<ChatScreen>
                           onOpen: _openConversation,
                         );
                       }
-                      final filtered = conversations;
                       if (folder == _ChatFolder.participants) {
-                        final participants = filtered
+                        final participants = conversations
                             .where((item) => !item.isChannel)
                             .toList();
                         return RefreshIndicator(
@@ -205,23 +210,43 @@ class _ChatScreenState extends State<ChatScreen>
                           ),
                         );
                       }
-                      final channelChildren = <String, int>{};
-                      for (final channel in conversations.where(
-                        (item) => item.isChannel && item.parentId != null,
-                      )) {
-                        channelChildren.update(
-                          channel.parentId!,
-                          (count) => count + 1,
-                          ifAbsent: () => 1,
+                      final allChannels = conversations
+                          .where((item) => item.isChannel)
+                          .toList();
+                      final channelsById = {
+                        for (final channel in allChannels) channel.id: channel,
+                      };
+                      final channelGroups =
+                          <String?, List<ChatConversationModel>>{
+                            if (groupChannels)
+                              for (final id in workspaceNames.keys) id: [],
+                          };
+                      for (final channel in allChannels) {
+                        final workspaceId = _channelWorkspace(
+                          channel,
+                          channelsById,
                         );
+                        if (workspaceId != null &&
+                            selectedWorkspaceIds.isNotEmpty &&
+                            !selectedWorkspaceIds.contains(workspaceId)) {
+                          continue;
+                        }
+                        final groupId = groupChannels ? workspaceId : null;
+                        channelGroups
+                            .putIfAbsent(groupId, () => [])
+                            .add(
+                              workspaceId != channel.workspaceId
+                                  ? channel.copyWith(workspaceId: workspaceId)
+                                  : channel,
+                            );
                       }
-                      final channels = _orderedChannels(
-                        filtered.where((item) => item.isChannel).toList(),
+                      final channelCount = channelGroups.values.fold(
+                        0,
+                        (count, channels) => count + channels.length,
                       );
-                      final people = filtered
+                      final people = conversations
                           .where((item) => !item.isChannel && (item.hasThread))
                           .toList();
-                      final visible = [...channels, ...people];
                       final titles = {
                         for (final item in conversations) item.id: item.title,
                       };
@@ -232,13 +257,15 @@ class _ChatScreenState extends State<ChatScreen>
                           key: const Key('messenger-list'),
                           physics: const AlwaysScrollableScrollPhysics(),
                           slivers: [
-                            if (visible.isEmpty && state.archived.isEmpty)
+                            if (channelCount == 0 &&
+                                people.isEmpty &&
+                                state.archived.isEmpty)
                               SliverToBoxAdapter(
                                 child: _NoResults(isSearch: false),
                               ),
                             for (final isChannel in [true, false])
                               if (isChannel
-                                  ? channels.isNotEmpty
+                                  ? channelCount > 0
                                   : people.isNotEmpty) ...[
                                 SliverToBoxAdapter(
                                   child: _ConversationGroupHeader(
@@ -249,9 +276,7 @@ class _ChatScreenState extends State<ChatScreen>
                                         ? strings.folder('channels')
                                         : strings.personalMessages,
                                     count: isChannel
-                                        ? filtered
-                                              .where((item) => item.isChannel)
-                                              .length
+                                        ? channelCount
                                         : people.length,
                                     expanded: (isChannel
                                         ? _channelsExpanded
@@ -279,73 +304,52 @@ class _ChatScreenState extends State<ChatScreen>
                                         : strings.addPerson,
                                   ),
                                 ),
-                                if ((isChannel
-                                    ? _channelsExpanded
-                                    : _peopleExpanded))
-                                  SliverList.builder(
-                                    itemCount: isChannel
-                                        ? channels.length
-                                        : people.length,
-                                    itemBuilder: (context, index) {
-                                      final group = isChannel
-                                          ? channels
-                                          : people;
-                                      final item = group[index];
-                                      final depth = isChannel
-                                          ? _channelDepth(item, conversations)
-                                          : 0;
-                                      return Column(
-                                        children: [
-                                          _Conversation(
-                                            item: item,
-                                            isChannel: item.isChannel,
-                                            workspaceName:
-                                                workspaceNames[item
-                                                    .workspaceId],
-                                            depth: depth,
-                                            hasChildren:
-                                                isChannel &&
-                                                channelChildren.containsKey(
-                                                  item.id,
-                                                ),
-                                            childrenExpanded: _expandedChannels
-                                                .contains(item.id),
-                                            onToggleChildren: () =>
-                                                setState(() {
-                                                  if (!_expandedChannels.add(
-                                                    item.id,
-                                                  )) {
-                                                    _expandedChannels.remove(
-                                                      item.id,
-                                                    );
-                                                  }
-                                                }),
-                                            continuesBranch:
-                                                isChannel &&
-                                                index + 1 < group.length &&
-                                                group[index + 1].parentId ==
-                                                    item.parentId,
-                                            parentTitle: item.parentId == null
-                                                ? null
-                                                : titles[item.parentId],
-                                            onTap: () =>
-                                                _openConversation(item),
-                                          ),
-                                          if (index < group.length - 1 &&
-                                              !(isChannel &&
-                                                  group[index + 1].parentId ==
-                                                      item.id))
-                                            Divider(
-                                              height: 1,
-                                              thickness: .5,
-                                              indent: 82 + depth * 36,
-                                              color: colors.outlineVariant
-                                                  .withValues(alpha: .4),
+                                if (isChannel && _channelsExpanded)
+                                  for (final group in channelGroups.entries)
+                                    if (group.value.isNotEmpty) ...[
+                                      if (groupChannels)
+                                        SliverToBoxAdapter(
+                                          child: _ConversationGroupHeader(
+                                            key: ValueKey(
+                                              'messenger-workspace-${group.key}',
                                             ),
-                                        ],
-                                      );
-                                    },
-                                  ),
+                                            title:
+                                                workspaceNames[group.key]
+                                                        ?.trim()
+                                                        .isNotEmpty ==
+                                                    true
+                                                ? workspaceNames[group.key]!
+                                                : tr(context, 'Другие каналы'),
+                                            count: group.value.length,
+                                            expanded: !_collapsedWorkspaces
+                                                .contains(group.key),
+                                            nested: true,
+                                            onToggle: () => setState(() {
+                                              if (!_collapsedWorkspaces.add(
+                                                group.key,
+                                              )) {
+                                                _collapsedWorkspaces.remove(
+                                                  group.key,
+                                                );
+                                              }
+                                            }),
+                                          ),
+                                        ),
+                                      if (!groupChannels ||
+                                          !_collapsedWorkspaces.contains(
+                                            group.key,
+                                          ))
+                                        _conversationRows(
+                                          _orderedChannels(group.value),
+                                          channelsById: {
+                                            for (final item in group.value)
+                                              item.id: item,
+                                          },
+                                          showChannelPrefix: groupChannels,
+                                        ),
+                                    ],
+                                if (!isChannel && _peopleExpanded)
+                                  _conversationRows(people),
                               ],
                             if (context.read<ChatCubit>().repository
                                 is ChannelArchiveRepository) ...[
@@ -418,20 +422,82 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
+  Widget _conversationRows(
+    List<ChatConversationModel> items, {
+    Map<String, ChatConversationModel> channelsById = const {},
+    bool showChannelPrefix = false,
+  }) {
+    final color = Theme.of(
+      context,
+    ).colorScheme.outlineVariant.withValues(alpha: .4);
+    final parentsWithChildren = channelsById.values
+        .map((item) => item.parentId)
+        .toSet();
+    return SliverList.builder(
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final item = items[index];
+        final next = index + 1 < items.length ? items[index + 1] : null;
+        final parent = channelsById[item.parentId];
+        final depth = _channelDepth(item, channelsById);
+        return Column(
+          children: [
+            _Conversation(
+              item: item,
+              isChannel: item.isChannel,
+              showChannelPrefix: showChannelPrefix,
+              depth: depth,
+              hasChildren: parentsWithChildren.contains(item.id),
+              childrenExpanded: _expandedChannels.contains(item.id),
+              onToggleChildren: () => setState(() {
+                if (!_expandedChannels.add(item.id)) {
+                  _expandedChannels.remove(item.id);
+                }
+              }),
+              continuesBranch:
+                  item.isChannel &&
+                  next != null &&
+                  next.parentId == item.parentId,
+              parentTitle: parent?.title,
+              onTap: () => _openConversation(item),
+            ),
+            if (next != null && next.parentId != item.id)
+              Divider(
+                height: 1,
+                thickness: .5,
+                indent: 82 + depth * 36,
+                color: color,
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  String? _channelWorkspace(
+    ChatConversationModel item,
+    Map<String, ChatConversationModel> channels,
+  ) {
+    final visited = <String>{};
+    ChatConversationModel? current = item;
+    while (current != null && visited.add(current.id)) {
+      final id = current.workspaceId;
+      if (id != null && id.isNotEmpty) return id;
+      current = channels[current.parentId];
+    }
+    return null;
+  }
+
   int _channelDepth(
     ChatConversationModel item,
-    List<ChatConversationModel> items,
+    Map<String, ChatConversationModel> channels,
   ) {
-    final parents = {
-      for (final channel in items.where((e) => e.isChannel))
-        channel.id: channel.parentId,
-    };
     final visited = <String>{item.id};
-    var parent = item.parentId;
+    var parent = channels[item.parentId];
     var depth = 0;
-    while (parent != null && depth < 2 && visited.add(parent)) {
+    while (parent != null && depth < 2 && visited.add(parent.id)) {
       depth++;
-      parent = parents[parent];
+      parent = channels[parent.parentId];
     }
     return depth;
   }
@@ -546,16 +612,81 @@ class _ConversationGroupHeader extends StatelessWidget {
     required this.onToggle,
     this.onAdd,
     this.addLabel,
+    this.nested = false,
   });
   final String title;
   final String? addLabel;
   final int count;
   final bool expanded;
+  final bool nested;
   final VoidCallback onToggle;
   final VoidCallback? onAdd;
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (nested) {
+      return Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
+        child: AppComposerSurface(
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
+            child: Semantics(
+              button: true,
+              expanded: expanded,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(24),
+                onTap: onToggle,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 14, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '$count',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        AnimatedRotation(
+                          turns: expanded ? 0.25 : 0,
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 160),
+                          curve: Curves.easeOut,
+                          child: Icon(
+                            LucideIcons.chevronRight,
+                            size: 16,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Material(
       color: colors.onSurface.withValues(alpha: .025),
       child: Row(
@@ -567,7 +698,7 @@ class _ConversationGroupHeader extends StatelessWidget {
               child: InkWell(
                 onTap: onToggle,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 13, 8, 13),
+                  padding: const EdgeInsetsDirectional.fromSTEB(16, 13, 8, 13),
                   child: Row(
                     children: [
                       Icon(
@@ -626,6 +757,7 @@ class _Conversation extends StatelessWidget {
     required this.onTap,
     this.parentTitle,
     this.workspaceName,
+    this.showChannelPrefix = false,
     this.parentArchived = false,
     this.depth = 0,
     this.hasChildren = false,
@@ -639,6 +771,7 @@ class _Conversation extends StatelessWidget {
   final VoidCallback onTap;
   final String? parentTitle;
   final String? workspaceName;
+  final bool showChannelPrefix;
   final int depth;
   final bool hasChildren, continuesBranch, childrenExpanded;
   final VoidCallback? onToggleChildren;
@@ -685,7 +818,9 @@ class _Conversation extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            item.title,
+            showChannelPrefix && !item.title.startsWith('#')
+                ? '#${item.title}'
+                : item.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(

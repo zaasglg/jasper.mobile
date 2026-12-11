@@ -1,3 +1,4 @@
+import '../widgets/inbox_voice_note.dart';
 import '../widgets/inbox_files_section.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +34,7 @@ class InboxTaskDetailsScreen extends StatelessWidget {
       final task =
           state.tasks.where((e) => e.id == taskId).firstOrNull ??
           (state.status == InboxStatus.success ? null : initialTask);
+      final voice = task?.voiceClips.firstOrNull;
       final busy = state.completingTaskIds.contains(taskId);
       Future<void> edit() async {
         if (task != null) await editInboxTaskCard(context, task);
@@ -136,28 +138,45 @@ class InboxTaskDetailsScreen extends StatelessWidget {
                                 ),
                               ),
                               Expanded(
-                                child: TextButton(
-                                  onPressed: task.isLocalOnly ? null : edit,
-                                  style: TextButton.styleFrom(
-                                    padding: EdgeInsets.zero,
-                                    minimumSize: const Size(0, 48),
-                                    alignment: Alignment.centerLeft,
-                                    foregroundColor: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
-                                  ),
-                                  child: Text(
-                                    task.title,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 22,
-                                      height: 1.2,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
+                                child: voice != null
+                                    ? InboxVoiceNote(
+                                        key: ValueKey((taskId, voice.id)),
+                                        taskId: taskId,
+                                        clip: voice,
+                                        onEditTitle: task.isLocalOnly
+                                            ? null
+                                            : edit,
+                                      )
+                                    : TextButton(
+                                        onPressed: task.isLocalOnly
+                                            ? null
+                                            : edit,
+                                        style: TextButton.styleFrom(
+                                          padding: EdgeInsets.zero,
+                                          minimumSize: const Size(0, 48),
+                                          alignment: Alignment.centerLeft,
+                                          foregroundColor: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurface,
+                                        ),
+                                        child: Text(
+                                          task.title,
+                                          style: GoogleFonts.inter(
+                                            fontSize: 22,
+                                            height: 1.2,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
                               ),
                             ],
                           ),
+                          for (final clip in task.voiceClips.skip(1))
+                            InboxVoiceNote(
+                              key: ValueKey((taskId, clip.id)),
+                              taskId: taskId,
+                              clip: clip,
+                            ),
                           const SizedBox(height: 12),
                           Text(
                             tr(context, 'Описание'),

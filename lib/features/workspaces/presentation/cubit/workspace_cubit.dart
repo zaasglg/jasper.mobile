@@ -265,6 +265,16 @@ class WorkspaceCubit extends Cubit<WorkspaceState> {
     await _changeScope(current, ids, all: false);
   }
 
+  Future<void> toggleAll() async {
+    final current = state;
+    if (current is! WorkspaceLoaded || current.workspaces.isEmpty) return;
+    if (current.isAllOptionSelected) {
+      await select(current.workspaces.first);
+    } else {
+      await selectAll();
+    }
+  }
+
   Future<void> selectAll() async {
     final current = state;
     if (current is! WorkspaceLoaded || current.workspaces.isEmpty) return;

@@ -1,3 +1,14 @@
+import '../../../collaboration/domain/collaboration_repository.dart';
+import '../../../collaboration/domain/entities/space_kind.dart';
+import '../../../kanban/domain/repositories/kanban_repository.dart';
+import '../../../kanban/presentation/cubit/kanban_cubit.dart';
+import '../../../kanban/presentation/screens/task_move_screen.dart';
+import '../../../kanban/presentation/widgets/task_card.dart';
+import '../../../kanban/presentation/widgets/task_card_actions.dart';
+import '../../../kanban/presentation/widgets/task_move_sheet.dart';
+import '../../../kanban/presentation/widgets/task_share_sheet.dart';
+import '../../../planner/presentation/screens/planner_screen.dart';
+import '../../../projects/domain/entities/project_model.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import '../../../chat/presentation/widgets/voice_message.dart';
@@ -80,11 +91,13 @@ class TaskDetailsScreen extends StatefulWidget {
     super.key,
     required this.taskId,
     this.task,
+    this.board,
     this.focusDiscussion = false,
   });
 
   final String taskId;
   final ProjectTaskModel? task;
+  final KanbanCubit? board;
   final bool focusDiscussion;
 
   @override
@@ -92,6 +105,204 @@ class TaskDetailsScreen extends StatefulWidget {
 }
 
 class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
+  final _titleEditor = GlobalKey<_TaskTitleEditorState>();
+  KanbanCubit? _menuBoard;
+  bool _openingActions = false;
+
+  Future<void> _showTaskActions(ProjectTaskModel task) async {
+    if (_openingActions) return;
+    setState(() => _openingActions = true);
+    try {
+      bool? subscribed;
+      if (sl.isRegistered<KanbanRepository>()) {
+        final repository = sl<KanbanRepository>();
+        if (repository is KanbanCardMetadataRepository) {
+          try {
+            subscribed = await (repository as KanbanCardMetadataRepository)
+                .readTaskSubscription(task.id)
+                .timeout(const Duration(seconds: 2));
+          } catch (_) {
+            // The other actions remain available when subscription lookup fails.
+          }
+        }
+      }
+      if (!mounted) return;
+      final action = await showAppActionMenu<TaskCardAction>(
+        context,
+        grouped: true,
+        useRootNavigator: true,
+        title: task.title.isEmpty ? 'Без названия' : task.title,
+        eyebrow: task.displayId.isEmpty ? 'Действия с задачей' : task.displayId,
+        groups: taskCardActionGroups(
+          task,
+          subscribed: subscribed,
+          hasBoardActions: true,
+          canMove: true,
+          details: true,
+        ),
+      );
+      if (!mounted || action == null) return;
+      await _runTaskAction(task, action);
+    } catch (_) {
+      if (mounted) {
+        _showTaskActionError(
+          'Не удалось выполнить действие. Попробуйте ещё раз.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingActions = false);
+    }
+  }
+
+  Future<void> _runTaskAction(
+    ProjectTaskModel task,
+    TaskCardAction action,
+  ) async {
+    switch (action) {
+      case TaskCardAction.edit:
+        final editor = _titleEditor.currentState;
+        if (editor != null) {
+          await Scrollable.ensureVisible(editor.context);
+          if (mounted && editor.mounted) editor.startEditing();
+        }
+        return;
+      case TaskCardAction.labels:
+      case TaskCardAction.epics:
+      case TaskCardAction.resources:
+      case TaskCardAction.files:
+        await showTaskExtras(context, switch (action) {
+          TaskCardAction.labels => TaskExtraTab.labels,
+          TaskCardAction.epics => TaskExtraTab.epics,
+          TaskCardAction.resources => TaskExtraTab.resources,
+          _ => TaskExtraTab.files,
+        });
+        return;
+      case TaskCardAction.schedule:
+        await showScheduleProjectTask(context, task);
+        return;
+      case TaskCardAction.share:
+        await showTaskShareSheet(context, task);
+        return;
+      case TaskCardAction.copyLink:
+        await copyTaskLink(context, task);
+        return;
+      default:
+        break;
+    }
+
+    if (!mounted) return;
+    final details = context.read<TaskDetailsCubit>();
+    final parentBoard = widget.board;
+    final board =
+        parentBoard != null &&
+            !parentBoard.isClosed &&
+            parentBoard.state.projectId == task.projectId
+        ? parentBoard
+        : (_menuBoard ??= sl<KanbanCubit>());
+    if (board.state.projectId != task.projectId ||
+        !board.state.tasks.any((item) => item.id == task.id)) {
+      await board.load(task.projectId, refresh: true);
+    }
+    if (!mounted || board.isClosed) return;
+    final boardTask = board.state.tasks
+        .where((item) => item.id == task.id)
+        .firstOrNull;
+    final current = boardTask == null
+        ? null
+        : action == TaskCardAction.cover || action == TaskCardAction.dates
+        ? task
+        : boardTask;
+    if (current == null) {
+      _showTaskActionError(
+        board.state.errorMessage ?? 'Задача недоступна или перемещена',
+      );
+      return;
+    }
+
+    final actionRevision = board.state.actionRevision;
+    if (action == TaskCardAction.move || action == TaskCardAction.translate) {
+      final space = await sl<CollaborationRepository>().getSpace(
+        SpaceKind.project,
+        task.projectId,
+      );
+      if (!mounted) return;
+      final workspaceId = space.workspaceId;
+      if (workspaceId == null || workspaceId.isEmpty) {
+        _showTaskActionError('Не удалось определить рабочее пространство.');
+        return;
+      }
+      if (action == TaskCardAction.move) {
+        final result = await context.push<TaskMoveDestination>(
+          '/tasks/move',
+          extra: TaskMoveArguments(
+            project: ProjectModel(
+              id: space.id,
+              name: space.name,
+              workspaceId: workspaceId,
+              code: '',
+              start: null,
+              end: null,
+            ),
+            task: current,
+            cubit: board,
+          ),
+        );
+        if (!mounted) return;
+        if (result == TaskMoveDestination.planner) {
+          await showScheduleProjectTask(context, task);
+        }
+      } else {
+        await handleTaskCardAction(
+          context,
+          current,
+          action,
+          workspaceId,
+          board: board,
+          onTranslation: (translation) => showAppDialog<void>(
+            context: context,
+            builder: (context) => AppDialog(
+              title: Text(translation.title),
+              content: SelectableText(htmlToPlainText(translation.description)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(tr(context, 'Закрыть')),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+    } else {
+      await handleTaskCardAction(context, current, action, '', board: board);
+    }
+    if (!mounted || board.isClosed || details.isClosed) return;
+    if (board.state.actionRevision != actionRevision) {
+      if (board != parentBoard && board.state.actionErrorMessage != null) {
+        _showTaskActionError(board.state.actionErrorMessage!);
+      }
+    } else if ((action == TaskCardAction.archive ||
+            action == TaskCardAction.delete) &&
+        !board.state.tasks.any((item) => item.id == task.id)) {
+      context.pop();
+    } else if (action == TaskCardAction.cover ||
+        action == TaskCardAction.dates ||
+        action == TaskCardAction.move ||
+        action == TaskCardAction.pin) {
+      await details.refresh();
+    }
+  }
+
+  void _showTaskActionError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      appSnackBar(
+        context: context,
+        tone: AppSnackBarTone.error,
+        content: Text(tr(context, message)),
+      ),
+    );
+  }
+
   final _commentController = _DiscussionController();
   final _discussionFocus = FocusNode();
   final _discussionInput = GlobalKey();
@@ -303,6 +514,8 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
 
   @override
   void dispose() {
+    final board = _menuBoard;
+    if (board != null) unawaited(board.close());
     _commentController.dispose();
     _discussionFocus.dispose();
     _videoHoldAction.dispose();
@@ -386,40 +599,16 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                     child: _TaskNavigationGlass(
                       child: SizedBox.square(
                         dimension: 44,
-                        child: AppActionMenuButton<TaskExtraTab>(
-                          enabled:
-                              task != null &&
-                              !state.isSaving &&
-                              state.status == TaskDetailsStatus.success,
-                          grouped: true,
-                          closeInHeader: true,
-                          title: tr(context, 'Действия задачи'),
+                        child: IconButton(
                           tooltip: tr(context, 'Действия задачи'),
-                          groups: [
-                            [
-                              AppMenuAction(
-                                value: TaskExtraTab.labels,
-                                label: tr(context, 'Метки и личные метки'),
-                                icon: LucideIcons.tag,
-                              ),
-                              AppMenuAction(
-                                value: TaskExtraTab.epics,
-                                label: tr(context, 'Эпики'),
-                                icon: LucideIcons.layers3,
-                              ),
-                              AppMenuAction(
-                                value: TaskExtraTab.resources,
-                                label: tr(context, 'Ресурсы'),
-                                icon: LucideIcons.chartNoAxesCombined,
-                              ),
-                              AppMenuAction(
-                                value: TaskExtraTab.files,
-                                label: tr(context, 'Файлы'),
-                                icon: LucideIcons.paperclip,
-                              ),
-                            ],
-                          ],
-                          onSelected: (tab) => showTaskExtras(context, tab),
+                          onPressed:
+                              task != null &&
+                                  !state.isSaving &&
+                                  state.status == TaskDetailsStatus.success &&
+                                  !_openingActions
+                              ? () => _showTaskActions(task)
+                              : null,
+                          icon: const Icon(LucideIcons.ellipsis),
                         ),
                       ),
                     ),
@@ -544,6 +733,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       if (state.status == TaskDetailsStatus.failure)
         _InlineError(message: state.errorMessage ?? 'Ошибка загрузки'),
       _TaskHeader(
+        titleEditor: _titleEditor,
         task: task,
         isSaving: state.isSaving,
         labels: state.visibleLabels,
@@ -580,10 +770,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             cubit: context.read<TaskDetailsCubit>(),
             onEdit: state.isSaving
                 ? () {}
-                : () => _editTiming(
-                    state.detail.estimateMinutes ??
-                        (task.estimate * 60).round(),
-                  ),
+                : () => _editTiming(state.detail.estimateMinutes ?? 0),
           ),
         ),
       _section(
@@ -950,6 +1137,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
         child: VideoNoteCapture(
           maxFileBytes: TaskFilePicker.maxFileBytes,
           quickTap: true,
+          sendOnStop: true,
           onSend: _sendCommentVideo,
         ),
       ),
@@ -1110,6 +1298,7 @@ class _TaskGlassHeader extends SliverPersistentHeaderDelegate {
 
 class _TaskHeader extends StatelessWidget {
   const _TaskHeader({
+    required this.titleEditor,
     required this.task,
     required this.labels,
     required this.columnName,
@@ -1117,6 +1306,7 @@ class _TaskHeader extends StatelessWidget {
     required this.isSaving,
   });
 
+  final GlobalKey<_TaskTitleEditorState> titleEditor;
   final ProjectTaskModel task;
   final List<TaskLabelModel> labels;
   final String columnName;
@@ -1243,6 +1433,7 @@ class _TaskHeader extends StatelessWidget {
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: _TaskTitleEditor(
+                    key: titleEditor,
                     title: task.title,
                     disabled: isSaving,
                     onSave: context.read<TaskDetailsCubit>().updateTitle,
@@ -1609,7 +1800,7 @@ class _ExpandableSection extends StatelessWidget {
                                     key: ValueKey('task-section-add-$title'),
                                     tooltip: title == 'Ресурс'
                                         ? tr(context, 'Добавить ресурс')
-                                        : tr(context, 'Добавить чек-лист'),
+                                        : tr(context, 'Добавить элемент'),
                                     onPressed: onAdd == null
                                         ? null
                                         : () {
@@ -3221,11 +3412,15 @@ class _TimingEditorState extends State<_TimingEditor> {
 
   void _save() {
     if (_form.currentState!.validate()) {
-      Navigator.pop(
-        context,
-        int.parse(_hours.text.trim()) * 60 + int.parse(_minutes.text.trim()),
-      );
+      final hours = int.tryParse(_hours.text.trim()) ?? 0;
+      final minutes = int.tryParse(_minutes.text.trim()) ?? 0;
+      _close(hours * 60 + minutes);
     }
+  }
+
+  void _close(int minutes) {
+    FocusScope.of(context).unfocus();
+    Navigator.pop(context, minutes);
   }
 
   @override
@@ -3252,7 +3447,7 @@ class _TimingEditorState extends State<_TimingEditor> {
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: AppColors.of(context).canvas,
-                border: Border.all(color: const Color(0xFFE5E4E2)),
+                border: Border.all(color: AppColors.of(context).border),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
@@ -3289,7 +3484,7 @@ class _TimingEditorState extends State<_TimingEditor> {
               child: Text(tr(context, 'Сохранить')),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(context, 0),
+              onPressed: () => _close(0),
               child: Text(tr(context, 'Убрать тайминг')),
             ),
           ],
@@ -3299,7 +3494,9 @@ class _TimingEditorState extends State<_TimingEditor> {
   );
 
   String? _validateDuration(String? value) {
-    final number = int.tryParse(value?.trim() ?? '');
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    final number = int.tryParse(text);
     return number == null || number < 0
         ? tr(context, 'Введите целое число от 0')
         : null;
@@ -3308,21 +3505,7 @@ class _TimingEditorState extends State<_TimingEditor> {
   InputDecoration _fieldDecoration(String unit) => InputDecoration(
     hintText: '0',
     suffixText: unit,
-    filled: true,
-    fillColor: const Color(0xFFF5F5F4),
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide.none,
-    ),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide.none,
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: AppColors.accent),
-    ),
   );
 }
 
@@ -3403,6 +3586,7 @@ Color _parseColor(String value) => taskLabelColor(value);
 
 class _TaskTitleEditor extends StatefulWidget {
   const _TaskTitleEditor({
+    super.key,
     required this.title,
     required this.disabled,
     required this.onSave,
@@ -3420,6 +3604,18 @@ class _TaskTitleEditorState extends State<_TaskTitleEditor> {
   bool _editing = false;
   bool _saving = false;
   String? _error;
+
+  void startEditing() {
+    if (widget.disabled || _editing) return;
+    setState(() {
+      _controller.text = widget.title;
+      _controller.selection = TextSelection.collapsed(
+        offset: _controller.text.length,
+      );
+      _error = null;
+      _editing = true;
+    });
+  }
 
   @override
   void dispose() {
@@ -3463,16 +3659,7 @@ class _TaskTitleEditorState extends State<_TaskTitleEditor> {
       return InkWell(
         key: const Key('task-title-edit'),
         borderRadius: BorderRadius.circular(8),
-        onTap: widget.disabled
-            ? null
-            : () => setState(() {
-                _controller.text = widget.title;
-                _controller.selection = TextSelection.collapsed(
-                  offset: _controller.text.length,
-                );
-                _error = null;
-                _editing = true;
-              }),
+        onTap: widget.disabled ? null : startEditing,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Align(

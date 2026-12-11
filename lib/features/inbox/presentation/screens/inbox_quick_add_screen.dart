@@ -1,3 +1,4 @@
+import '../widgets/inbox_voice_capture.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -171,6 +172,21 @@ class _InboxQuickAddScreenState extends State<InboxQuickAddScreen> {
                           decoration: InputDecoration(
                             hintText: tr(context, 'Что нужно не забыть?'),
                           ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        TextButton.icon(
+                          onPressed: state.isCreating
+                              ? null
+                              : () async {
+                                  final saved = await showInboxVoiceCapture(
+                                    context,
+                                  );
+                                  if (saved && mounted && widget.overlay) {
+                                    widget.onClose?.call();
+                                  }
+                                },
+                          icon: const Icon(LucideIcons.mic),
+                          label: Text(tr(context, 'Голосовая заметка')),
                         ),
                         const SizedBox(height: AppSpacing.md),
                         SizedBox(

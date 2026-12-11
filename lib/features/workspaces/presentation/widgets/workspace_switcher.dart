@@ -256,11 +256,17 @@ class _WorkspacePopoverContent extends StatelessWidget {
     final dividerColor = isDark
         ? colors.border.withValues(alpha: 0.7)
         : const Color(0xFFF0F2F7);
-    final allChecked =
-        loaded != null &&
-        loaded.workspaces.isNotEmpty &&
-        (loaded.allSelected ||
-            (loaded.areAllSelected && loaded.workspaces.length > 1));
+    final allChecked = loaded?.isAllOptionSelected ?? false;
+
+    void returnToProjectList() {
+      final router = GoRouter.maybeOf(hostContext);
+      if (router != null &&
+          router.routeInformationProvider.value.uri.path.startsWith(
+            '/projects/',
+          )) {
+        router.go('/projects');
+      }
+    }
 
     return Material(
       type: MaterialType.transparency,
@@ -284,7 +290,10 @@ class _WorkspacePopoverContent extends StatelessWidget {
                           key: const Key('workspace-select-all'),
                           label: tr(context, 'Все'),
                           selected: allChecked,
-                          onTap: () => unawaited(cubit.selectAll()),
+                          onTap: () {
+                            unawaited(cubit.toggleAll());
+                            if (allChecked) returnToProjectList();
+                          },
                         ),
                         Padding(
                           padding: const EdgeInsets.symmetric(
@@ -313,12 +322,7 @@ class _WorkspacePopoverContent extends StatelessWidget {
                           ),
                           onTap: () {
                             unawaited(cubit.toggle(workspace));
-                            final router = GoRouter.maybeOf(hostContext);
-                            if (router != null &&
-                                router.routeInformationProvider.value.uri.path
-                                    .startsWith('/projects/')) {
-                              router.go('/projects');
-                            }
+                            returnToProjectList();
                           },
                         ),
                       if (loaded != null && loaded.workspaces.isEmpty)

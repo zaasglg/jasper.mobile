@@ -1,4 +1,5 @@
 import 'video_note_button.dart';
+import 'video_note_capture.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../../../core/theme/app_icon_sizes.dart';
@@ -61,6 +62,8 @@ class VoiceComposer extends StatefulWidget {
     this.onFiles,
     this.onGallery,
     this.onVideo,
+    this.onVideoHoldStart,
+    this.onVideoHoldEnd,
     this.leading,
     this.controlSize = 48,
     this.useGlass = true,
@@ -79,6 +82,8 @@ class VoiceComposer extends StatefulWidget {
   final VoidCallback? onFiles;
   final VoidCallback? onGallery;
   final VoidCallback? onVideo;
+  final VoidCallback? onVideoHoldStart;
+  final ValueChanged<VideoNoteHoldAction>? onVideoHoldEnd;
   @override
   State<VoiceComposer> createState() => _VoiceComposerState();
 }
@@ -348,6 +353,9 @@ class _VoiceComposerState extends State<VoiceComposer>
               buttonKey: const Key('conversation-video-note'),
               enabled: !blocked && !_starting,
               onTap: widget.onVideo!,
+              onHoldStart: widget.onVideoHoldStart,
+              onHoldEnd: widget.onVideoHoldEnd,
+              allowLock: true,
               style: IconButton.styleFrom(
                 minimumSize: Size.square(widget.controlSize),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,

@@ -1,3 +1,4 @@
+import '../../data/models/task_translation.dart';
 import '../../../collaboration/domain/project_participants_repository.dart';
 import 'package:forui/forui.dart';
 import '../../../../core/di/service_locator.dart';
@@ -26,9 +27,11 @@ Future<void> handleTaskCardAction(
   BuildContext context,
   ProjectTaskModel task,
   TaskCardAction action,
-  String workspaceId,
-) async {
-  final cubit = context.read<KanbanCubit>();
+  String workspaceId, {
+  KanbanCubit? board,
+  Future<void> Function(TaskTranslation)? onTranslation,
+}) async {
+  final cubit = board ?? context.read<KanbanCubit>();
   switch (action) {
     case TaskCardAction.duplicate:
       if (await cubit.duplicateTask(task) && context.mounted) {
@@ -116,16 +119,22 @@ Future<void> handleTaskCardAction(
         builder: (_) => _CoverSheet(task: task, cubit: cubit),
       );
     case TaskCardAction.translate:
-      await showModalBottomSheet<void>(
+      final language = await showModalBottomSheet<String>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        builder: (_) => _TranslationSheet(
-          task: task,
-          cubit: cubit,
-          workspaceId: workspaceId,
-        ),
+        builder: (_) => const _TranslationSheet(),
       );
+      if (language != null && context.mounted && !cubit.isClosed) {
+        final translation = await cubit.translateTask(
+          task,
+          workspaceId,
+          language,
+        );
+        if (translation != null && context.mounted) {
+          await onTranslation?.call(translation);
+        }
+      }
     default:
       break;
   }
@@ -405,14 +414,7 @@ class _CoverSheetState extends State<_CoverSheet> {
 }
 
 class _TranslationSheet extends StatelessWidget {
-  const _TranslationSheet({
-    required this.task,
-    required this.cubit,
-    required this.workspaceId,
-  });
-  final ProjectTaskModel task;
-  final KanbanCubit cubit;
-  final String workspaceId;
+  const _TranslationSheet();
 
   @override
   Widget build(BuildContext context) => FTheme(
@@ -440,10 +442,7 @@ class _TranslationSheet extends StatelessWidget {
                   FItem(
                     title: Text(tr(context, language)),
                     suffix: const Icon(Icons.chevron_right, size: 18),
-                    onPress: () {
-                      Navigator.pop(context);
-                      cubit.translateTask(task, workspaceId, language);
-                    },
+                    onPress: () => Navigator.pop(context, language),
                   ),
               ],
             ),

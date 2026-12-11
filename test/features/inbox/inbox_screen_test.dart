@@ -5,11 +5,57 @@ import 'package:go_router/go_router.dart';
 import 'package:jospar/core/theme/app_theme.dart';
 import 'package:jospar/features/inbox/presentation/screens/inbox_task_details_screen.dart';
 import 'package:jospar/features/inbox/domain/entities/inbox_task_model.dart';
+import 'package:jospar/features/inbox/domain/entities/inbox_task_detail.dart';
 import 'package:jospar/features/inbox/domain/repositories/inbox_repository.dart';
 import 'package:jospar/features/inbox/presentation/cubit/inbox_cubit.dart';
 import 'package:jospar/features/inbox/presentation/screens/inbox_screen.dart';
 
 void main() {
+  testWidgets('voice inbox rows fit a narrow screen with inline playback', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+            child: const InboxTaskRow(
+              task: InboxTaskModel(
+                id: 'voice-task',
+                title: 'Название аудиозаметки',
+                detail: InboxTaskDetail(
+                  unknownDetailFields: {
+                    'files': [
+                      {
+                        'id': 'clip',
+                        'type': 'audio/mp4',
+                        'durationSeconds': 12,
+                      },
+                    ],
+                  },
+                ),
+              ),
+              isCompleting: false,
+              onToggle: null,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Название аудиозаметки'), findsNothing);
+    expect(find.byKey(const Key('voice-play-clip')), findsOneWidget);
+    expect(
+      tester.getCenter(find.byType(Slider)).dy,
+      closeTo(tester.getCenter(find.text('0:12')).dy, 1),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('quick task input stays transparent in dark theme', (
     tester,
   ) async {

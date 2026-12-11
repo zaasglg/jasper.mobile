@@ -650,7 +650,23 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Действия задачи'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Метки и личные метки'));
+      expect(find.text('Переместить'), findsOneWidget);
+      expect(find.text('Сроки'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Файлы'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Редактировать'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('task-title-field')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('task-title-cancel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Действия задачи'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Метки'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Добавить метку').first);
       await tester.pumpAndSettle();

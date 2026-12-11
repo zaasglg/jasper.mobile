@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../domain/entities/inbox_task_model.dart';
 import 'inbox_task_detail_dto.dart';
 import 'package:equatable/equatable.dart';
@@ -20,6 +22,14 @@ class InboxTaskDto extends Equatable {
   });
 
   factory InboxTaskDto.fromJson(Map<String, dynamic> json) {
+    Object? detail = json['detail'];
+    if (detail is String) {
+      try {
+        detail = jsonDecode(detail);
+      } on FormatException {
+        // Legacy detail can contain plain description text.
+      }
+    }
     final status = json['status']?.toString().toUpperCase();
     return InboxTaskDto(
       id: (json['id'] ?? json['taskId'] ?? json['task_id'])?.toString() ?? '',
@@ -36,23 +46,19 @@ class InboxTaskDto extends Equatable {
       ]),
       description: _optionalText(
         json['description'] ??
-            (json['detail'] is Map
-                ? json['detail']['description']
-                : json['detail']) ??
+            (detail is Map ? detail['description'] : detail) ??
             json['body'],
       ),
       completed:
           _parseBool(json['completed'] ?? json['isCompleted']) ||
-          (json['detail'] is Map && _parseBool(json['detail']['completed'])) ||
+          (detail is Map && _parseBool(detail['completed'])) ||
           status == 'DONE' ||
           json['completedAt'] != null ||
           json['completed_at'] != null,
       archived: _parseBool(json['archived'] ?? json['isArchived']),
       order: _parseInt(json['order'] ?? json['sort'] ?? json['position']),
       createdAt: _parseDate(json['createdAt'] ?? json['created_at']),
-      detail: json['detail'] is Map
-          ? Map<String, dynamic>.from(json['detail'] as Map)
-          : const {},
+      detail: detail is Map ? Map<String, dynamic>.from(detail) : const {},
       start: json['start']?.toString(),
       end: json['end']?.toString(),
       priority: json['priority']?.toString() ?? 'MED',

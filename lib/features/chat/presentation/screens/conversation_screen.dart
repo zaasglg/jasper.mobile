@@ -7,7 +7,9 @@ import '../channel_photo_strings.dart';
 import '../widgets/channel_avatar.dart';
 import '../widgets/channel_info_sheet.dart';
 import '../../../../core/widgets/app_back_button.dart';
+import '../../../../core/widgets/app_composer_surface.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
+import '../../../../core/widgets/app_settings_group.dart';
 import '../widgets/messenger_refresh_lifecycle.dart';
 import '../widgets/message_interactions.dart';
 import '../../../calls/domain/entities/call_room.dart';
@@ -18,6 +20,7 @@ import '../../../storage/domain/entities/storage_enums.dart';
 import '../widgets/message_actions.dart';
 import '../../../../core/theme/app_icon_sizes.dart';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import '../../data/services/chat_media_payload.dart';
@@ -34,6 +37,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../data/services/chat_attachment_loader.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
@@ -139,6 +143,8 @@ class _ConversationScreenState extends State<ConversationScreen>
   void invalidateMessenger() => _refreshCubit.invalidate();
   final _controller = TextEditingController();
   final _composerFocus = FocusNode();
+  final _videoHold = ValueNotifier(VideoNoteHoldAction.holding);
+  bool _showHeldVideo = false;
   String? _focusedReplyId;
   bool _initialReplySelected = false;
   final _messageScroll = ScrollController();
@@ -361,6 +367,36 @@ class _ConversationScreenState extends State<ConversationScreen>
     }
   }
 
+  Future<void> _openContactInfo(ChatConversationModel chat) async {
+    _composerFocus.unfocus();
+    final action = await Navigator.of(context).push<_ContactAction>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _ContactInfoPage(
+          contact: chat,
+          showCalls: _refreshCubit.canWrite && sl.isRegistered<CallCubit>(),
+          blockStatus: _refreshCubit.state.contactBlock,
+          updatingBlock: _refreshCubit.state.updatingContactBlock,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (action) {
+      case _ContactAction.audio:
+        await _startCall(false);
+      case _ContactAction.video:
+        await _startCall(true);
+      case _ContactAction.storage:
+        await _openStorage();
+      case _ContactAction.search:
+        await _headerAction('search');
+      case _ContactAction.block:
+        await _toggleContactBlock();
+      case null:
+        break;
+    }
+  }
+
   Future<void> _headerAction(String action) async {
     if (action == 'storage') {
       _openStorage();
@@ -385,6 +421,7 @@ class _ConversationScreenState extends State<ConversationScreen>
   void dispose() {
     _composerFocus.removeListener(_onComposerFocus);
     _composerFocus.dispose();
+    _videoHold.dispose();
     _messageScroll.dispose();
     _controller.dispose();
     super.dispose();
@@ -402,22 +439,55 @@ class _ConversationScreenState extends State<ConversationScreen>
     );
     final chat = _refreshCubit.conversation;
     final canWrite = _refreshCubit.canWrite;
-    const callActionIconSize = 24.0;
-    return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+    final colors = AppColors.of(context);
+    final theme = Theme.of(context).colorScheme;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final channelRepository = _refreshCubit.repository is ChannelImageRepository
+        ? _refreshCubit.repository as ChannelImageRepository
+        : null;
+    final showCalls = !_searching && canWrite && sl.isRegistered<CallCubit>();
+    final headerHeight = (MediaQuery.textScalerOf(context).scale(36) + 14)
+        .clamp(62.0, double.infinity);
+    final conversation = Scaffold(
+      extendBodyBehindAppBar: true,
+      backgroundColor: theme.surface,
       appBar: AppBar(
-        toolbarHeight: 56,
-        leadingWidth: 44,
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        foregroundColor: Theme.of(context).colorScheme.onSurface,
+        toolbarHeight: headerHeight,
+        leadingWidth: 60,
+        centerTitle: false,
+        backgroundColor: Colors.transparent,
+        foregroundColor: theme.onSurface,
+        systemOverlayStyle: colors.dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        leading: AppBackButton(
-          key: const Key('conversation-back'),
-          onPressed: () => Navigator.of(context).pop(),
+        flexibleSpace: ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            enabled: !highContrast,
+            child: ColoredBox(
+              color: highContrast
+                  ? theme.surface
+                  : theme.surface.withValues(alpha: colors.dark ? 0.80 : 0.72),
+            ),
+          ),
         ),
-        titleSpacing: AppSpacing.xs,
+        leading: Center(
+          child: AppComposerSurface(
+            circular: true,
+            child: SizedBox.square(
+              dimension: 48,
+              child: AppBackButton(
+                key: const Key('conversation-back'),
+                tooltip: tr(context, 'Назад'),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+          ),
+        ),
+        titleSpacing: 0,
         title: _searching
             ? TextField(
                 key: const Key('conversation-search'),
@@ -429,213 +499,252 @@ class _ConversationScreenState extends State<ConversationScreen>
                 onChanged: (value) =>
                     setState(() => _searchQuery = value.trim()),
               )
-            : Row(
-                children: [
-                  InkWell(
-                    key: const Key('channel-header-info'),
-                    onTap:
-                        chat.isChannel &&
-                            _refreshCubit.repository is ChannelImageRepository
-                        ? () => showChannelInfo(
-                            context,
-                            chat,
-                            _refreshCubit.repository as ChannelImageRepository,
-                          )
-                        : null,
-                    child: _Avatar(
-                      conversation: chat,
-                      size: 36,
-                      repository:
-                          _refreshCubit.repository is ChannelImageRepository
-                          ? _refreshCubit.repository as ChannelImageRepository
-                          : null,
+            : AppComposerSurface(
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(24),
+                  child: InkWell(
+                    key: Key(
+                      chat.isChannel
+                          ? 'channel-header-info'
+                          : 'conversation-contact-info',
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: chat.isChannel
+                        ? channelRepository == null
+                              ? null
+                              : () => showChannelInfo(
+                                  context,
+                                  chat,
+                                  channelRepository,
+                                )
+                        : () => _openContactInfo(chat),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        6,
+                        6,
+                        10,
+                        6,
+                      ),
+                      child: Row(
+                        children: [
+                          _Avatar(
+                            conversation: chat,
+                            size: 34,
+                            repository: channelRepository,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  chat.isChannel
+                                      ? chat.title.replaceFirst(
+                                          RegExp(r'^#\s*'),
+                                          '',
+                                        )
+                                      : chat.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.body(context)?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.onSurface,
+                                  ),
+                                ),
+                                Text(
+                                  chat.isChannel
+                                      ? tr(context, 'Канал')
+                                      : chat.isOnline
+                                      ? tr(context, 'в сети')
+                                      : tr(context, 'Личная переписка'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.caption(context)
+                                      ?.copyWith(
+                                        color: !chat.isChannel && chat.isOnline
+                                            ? colors.success
+                                            : theme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          chat.isChannel
-                              ? chat.title.replaceFirst(RegExp(r'^#\s*'), '')
-                              : chat.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            fontSize: 16,
-                            height: 1.2,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                        Text(
-                          chat.isChannel
-                              ? tr(context, 'Канал')
-                              : chat.isOnline
-                              ? tr(context, 'в сети')
-                              : tr(context, 'Личная переписка'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.caption(context)?.copyWith(
-                            fontSize: 11,
-                            height: 1.4,
-                            color: !chat.isChannel && chat.isOnline
-                                ? AppColors.accent
-                                : AppColors.of(context).muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
         actions: [
-          if (!_searching && canWrite && sl.isRegistered<CallCubit>())
-            IconButton(
-              tooltip: tr(context, 'Аудиозвонок'),
-              onPressed: () => _startCall(false),
-              iconSize: callActionIconSize,
-              icon: const Icon(LucideIcons.phone, size: 20),
-            ),
-          if (_searching)
-            IconButton(
-              tooltip: tr(context, 'Закрыть поиск'),
-              onPressed: () => setState(() {
-                _searching = false;
-                _searchQuery = '';
-              }),
-              icon: const Icon(LucideIcons.x, size: AppIconSizes.standard),
-            )
-          else if (canWrite && sl.isRegistered<CallCubit>())
-            IconButton(
-              key: const Key('conversation-video-call'),
-              tooltip: tr(context, 'Видеозвонок'),
-              onPressed: () => _startCall(true),
-              iconSize: callActionIconSize,
-              icon: const Icon(LucideIcons.video),
-            ),
-          if (!_searching)
-            AppActionMenuButton<String>(
-              key: const Key('conversation-more'),
-              title: chat.title,
-              tooltip: tr(context, 'Действия переписки'),
-              groups: [
-                [
-                  if (chat.isChannel &&
-                      _refreshCubit.repository is ChannelImageRepository)
-                    AppMenuAction(
-                      value: 'info',
-                      label: ChannelPhotoStrings.of(context).info,
-                      icon: LucideIcons.info,
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 6, end: 8),
+            child: AppComposerSurface(
+              circular: !showCalls,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showCalls) ...[
+                    IconButton(
+                      tooltip: tr(context, 'Аудиозвонок'),
+                      onPressed: () => _startCall(false),
+                      icon: const Icon(LucideIcons.phone, size: 20),
                     ),
-                  AppMenuAction(
-                    value: 'search',
-                    label: tr(context, 'Поиск в переписке'),
-                    icon: LucideIcons.search,
-                  ),
-                  AppMenuAction(
-                    value: 'storage',
-                    label: tr(context, 'Кладовка'),
-                    icon: LucideIcons.archive,
-                  ),
-                ],
-                if (blockStatus != null)
-                  [
-                    AppMenuAction(
-                      value: 'block',
-                      label: tr(
-                        context,
-                        blockStatus.blockedByMe
-                            ? 'Разблокировать контакт'
-                            : 'Заблокировать контакт',
-                      ),
-                      icon: blockStatus.blockedByMe
-                          ? LucideIcons.lockOpen
-                          : LucideIcons.ban,
-                      enabled: !updatingBlock,
-                      destructive: !blockStatus.blockedByMe,
+                    IconButton(
+                      key: const Key('conversation-video-call'),
+                      tooltip: tr(context, 'Видеозвонок'),
+                      onPressed: () => _startCall(true),
+                      icon: const Icon(LucideIcons.video, size: 24),
                     ),
                   ],
-              ],
-              onSelected: _headerAction,
+                  if (_searching)
+                    IconButton(
+                      tooltip: tr(context, 'Закрыть поиск'),
+                      onPressed: () => setState(() {
+                        _searching = false;
+                        _searchQuery = '';
+                      }),
+                      icon: const Icon(
+                        LucideIcons.x,
+                        size: AppIconSizes.standard,
+                      ),
+                    )
+                  else
+                    AppActionMenuButton<String>(
+                      key: const Key('conversation-more'),
+                      title: chat.title,
+                      tooltip: tr(context, 'Действия переписки'),
+                      groups: [
+                        [
+                          if (chat.isChannel &&
+                              _refreshCubit.repository
+                                  is ChannelImageRepository)
+                            AppMenuAction(
+                              value: 'info',
+                              label: ChannelPhotoStrings.of(context).info,
+                              icon: LucideIcons.info,
+                            ),
+                          AppMenuAction(
+                            value: 'search',
+                            label: tr(context, 'Поиск в переписке'),
+                            icon: LucideIcons.search,
+                          ),
+                          AppMenuAction(
+                            value: 'storage',
+                            label: tr(context, 'Кладовка'),
+                            icon: LucideIcons.archive,
+                          ),
+                        ],
+                        if (blockStatus != null)
+                          [
+                            AppMenuAction(
+                              value: 'block',
+                              label: tr(
+                                context,
+                                blockStatus.blockedByMe
+                                    ? 'Разблокировать контакт'
+                                    : 'Заблокировать контакт',
+                              ),
+                              icon: blockStatus.blockedByMe
+                                  ? LucideIcons.lockOpen
+                                  : LucideIcons.ban,
+                              enabled: !updatingBlock,
+                              destructive: !blockStatus.blockedByMe,
+                            ),
+                          ],
+                      ],
+                      onSelected: _headerAction,
+                      child: const SizedBox.square(
+                        dimension: 48,
+                        child: Icon(
+                          LucideIcons.ellipsis,
+                          size: AppIconSizes.standard,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
+          ),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: BlocConsumer<ConversationCubit, ConversationState>(
-          listenWhen: (previous, current) =>
-              previous.replyTo?.id != current.replyTo?.id ||
-              previous.contactBlock != current.contactBlock ||
-              previous.messages.lastOrNull?.id !=
-                  current.messages.lastOrNull?.id ||
-              (previous.error != current.error &&
-                  current.error != null &&
-                  (previous.isSending || current.messages.isNotEmpty)),
-          listener: (context, state) {
-            if (!_refreshCubit.canWrite) _composerFocus.unfocus();
-            final initialMessageId = widget.initialMessageId;
-            if (_refreshCubit.canWrite &&
-                widget.focusComposer &&
-                initialMessageId != null &&
-                !_initialReplySelected) {
-              final original = state.messages
-                  .where((message) => message.id == initialMessageId)
-                  .firstOrNull;
-              if (original != null) {
-                _initialReplySelected = true;
-                if (state.replyTo == null) _refreshCubit.selectReply(original);
+      body: ChatWallpaper(
+        child: SafeArea(
+          child: BlocConsumer<ConversationCubit, ConversationState>(
+            listenWhen: (previous, current) =>
+                previous.replyTo?.id != current.replyTo?.id ||
+                previous.contactBlock != current.contactBlock ||
+                previous.messages.lastOrNull?.id !=
+                    current.messages.lastOrNull?.id ||
+                (previous.error != current.error &&
+                    current.error != null &&
+                    (previous.isSending || current.messages.isNotEmpty)),
+            listener: (context, state) {
+              if (!_refreshCubit.canWrite) _composerFocus.unfocus();
+              final initialMessageId = widget.initialMessageId;
+              if (_refreshCubit.canWrite &&
+                  widget.focusComposer &&
+                  initialMessageId != null &&
+                  !_initialReplySelected) {
+                final original = state.messages
+                    .where((message) => message.id == initialMessageId)
+                    .firstOrNull;
+                if (original != null) {
+                  _initialReplySelected = true;
+                  if (state.replyTo == null) {
+                    _refreshCubit.selectReply(original);
+                  }
+                }
               }
-            }
-            if (_focusedReplyId != state.replyTo?.id) {
-              _focusedReplyId = state.replyTo?.id;
-              if (_focusedReplyId != null) _composerFocus.requestFocus();
-            }
-            if (state.error != null) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                appSnackBar(
-                  context: context,
-                  tone: AppSnackBarTone.error,
-                  content: Text(tr(context, state.error!)),
-                ),
-              );
-            }
-            if (_messageScroll.hasClients &&
-                _messageScroll.position.pixels > 80) {
-              final offset = _messageScroll.position.pixels;
-              final extent = _messageScroll.position.maxScrollExtent;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted || !_messageScroll.hasClients) return;
-                final position = _messageScroll.position;
-                // Keep the same part of history visible when newer rows arrive.
-                _messageScroll.jumpTo(
-                  (offset + position.maxScrollExtent - extent).clamp(
-                    position.minScrollExtent,
-                    position.maxScrollExtent,
+              if (_focusedReplyId != state.replyTo?.id) {
+                _focusedReplyId = state.replyTo?.id;
+                if (_focusedReplyId != null) _composerFocus.requestFocus();
+              }
+              if (state.error != null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  appSnackBar(
+                    context: context,
+                    tone: AppSnackBarTone.error,
+                    content: Text(tr(context, state.error!)),
                   ),
                 );
-              });
-            }
-          },
-          builder: (context, state) => Column(
-            children: [
-              PinnedMessagesBar(
-                messages: state.messages,
-                onSelect: (id) => setState(() => _storageMessageId = id),
-              ),
-              if (_storageMessageId != null)
-                MaterialBanner(
-                  content: Text(tr(context, 'Выбранное сообщение')),
-                  actions: [
-                    TextButton(
-                      onPressed: () => setState(() => _storageMessageId = null),
-                      child: Text(tr(context, 'Показать все')),
+              }
+              if (_messageScroll.hasClients &&
+                  _messageScroll.position.pixels > 80) {
+                final offset = _messageScroll.position.pixels;
+                final extent = _messageScroll.position.maxScrollExtent;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted || !_messageScroll.hasClients) return;
+                  final position = _messageScroll.position;
+                  // Keep the same part of history visible when newer rows arrive.
+                  _messageScroll.jumpTo(
+                    (offset + position.maxScrollExtent - extent).clamp(
+                      position.minScrollExtent,
+                      position.maxScrollExtent,
                     ),
-                  ],
+                  );
+                });
+              }
+            },
+            builder: (context, state) => Column(
+              children: [
+                PinnedMessagesBar(
+                  messages: state.messages,
+                  onSelect: (id) => setState(() => _storageMessageId = id),
                 ),
-              Expanded(
-                child: ChatWallpaper(
+                if (_storageMessageId != null)
+                  MaterialBanner(
+                    content: Text(tr(context, 'Выбранное сообщение')),
+                    actions: [
+                      TextButton(
+                        onPressed: () =>
+                            setState(() => _storageMessageId = null),
+                        child: Text(tr(context, 'Показать все')),
+                      ),
+                    ],
+                  ),
+                Expanded(
                   child: _MessageList(
                     scrollController: _messageScroll,
                     state: state,
@@ -647,112 +756,145 @@ class _ConversationScreenState extends State<ConversationScreen>
                     focusedMessageId: _storageMessageId,
                   ),
                 ),
-              ),
-              if (canWrite && state.typingUsers.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 5,
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '${state.typingUsers.take(3).map((e) => e.name).join(', ')} ${state.typingUsers.length == 1 ? 'печатает…' : 'печатают…'}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.of(context).muted,
-                      ),
+                if (canWrite && state.typingUsers.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 5,
                     ),
-                  ),
-                ),
-              if (canWrite && state.replyTo != null)
-                ListTile(
-                  dense: true,
-                  leading: const Icon(
-                    Icons.reply,
-                    size: 18,
-                    color: AppColors.accent,
-                  ),
-                  title: Text(
-                    tr(context, "Ответ: {p0}", {
-                      'p0': state.replyTo!.authorName,
-                    }),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.accent,
-                    ),
-                  ),
-                  subtitle: Text(
-                    state.replyTo!.preview,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: IconButton(
-                    tooltip: tr(context, 'Отменить ответ'),
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () => _refreshCubit.selectReply(null),
-                  ),
-                ),
-              if (state.contactBlock?.canInteract == false)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        LucideIcons.ban,
-                        size: 15,
-                        color: AppColors.of(context).muted,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          tr(context, 'Отправка сообщений недоступна'),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: AppColors.of(context).muted),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${state.typingUsers.take(3).map((e) => e.name).join(', ')} ${state.typingUsers.length == 1 ? 'печатает…' : 'печатают…'}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.of(context).muted,
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                )
-              else if (state.contactBlockUnavailable)
-                TextButton(
-                  onPressed: _refreshCubit.refreshContactBlock,
-                  child: Text(
-                    tr(context, 'Не удалось загрузить статус блокировки'),
+                if (canWrite && state.replyTo != null)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(
+                      Icons.reply,
+                      size: 18,
+                      color: AppColors.accent,
+                    ),
+                    title: Text(
+                      tr(context, "Ответ: {p0}", {
+                        'p0': state.replyTo!.authorName,
+                      }),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.accent,
+                      ),
+                    ),
+                    subtitle: Text(
+                      state.replyTo!.preview,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: IconButton(
+                      tooltip: tr(context, 'Отменить ответ'),
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () => _refreshCubit.selectReply(null),
+                    ),
                   ),
-                )
-              else if (chat.isReadOnly)
-                ListTile(
-                  dense: true,
-                  leading: const Icon(LucideIcons.lock),
-                  title: Text(tr(context, 'Только чтение')),
-                )
-              else if (canWrite)
-                _Composer(
-                  focusNode: _composerFocus,
-                  controller: _controller,
-                  hasText: _hasText,
-                  isSending: state.isSending,
-                  channelName: chat.isChannel ? chat.title : null,
-                  onChanged: (value) {
-                    _refreshCubit.notifyTyping(value);
-                    setState(() => _hasText = value.trim().isNotEmpty);
-                  },
-                  onSend: _send,
-                  onVoiceSend: _sendVoice,
-                  onFiles: _pickFiles,
-                  onGallery: () => _pickFiles(gallery: true),
-                  onVideo: _recordVideo,
-                ),
-            ],
+                if (state.contactBlock?.canInteract == false)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          LucideIcons.ban,
+                          size: 15,
+                          color: AppColors.of(context).muted,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            tr(context, 'Отправка сообщений недоступна'),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppColors.of(context).muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (state.contactBlockUnavailable)
+                  TextButton(
+                    onPressed: _refreshCubit.refreshContactBlock,
+                    child: Text(
+                      tr(context, 'Не удалось загрузить статус блокировки'),
+                    ),
+                  )
+                else if (chat.isReadOnly)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(LucideIcons.lock),
+                    title: Text(tr(context, 'Только чтение')),
+                  )
+                else if (canWrite)
+                  _Composer(
+                    focusNode: _composerFocus,
+                    controller: _controller,
+                    hasText: _hasText,
+                    isSending: state.isSending,
+                    channelName: chat.isChannel ? chat.title : null,
+                    onChanged: (value) {
+                      _refreshCubit.notifyTyping(value);
+                      setState(() => _hasText = value.trim().isNotEmpty);
+                    },
+                    onSend: _send,
+                    onVoiceSend: _sendVoice,
+                    onFiles: _pickFiles,
+                    onGallery: () => _pickFiles(gallery: true),
+                    onVideo: _recordVideo,
+                    onVideoHoldStart: _startVideoHold,
+                    onVideoHoldEnd: _finishVideoHold,
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ExcludeSemantics(excluding: _showHeldVideo, child: conversation),
+        if (_showHeldVideo)
+          VideoNoteCapture(
+            maxFileBytes: ChatMediaPayload.maxFileBytes,
+            holdAction: _videoHold,
+            allowHoldLock: true,
+            sendOnStop: true,
+            glassBackground: true,
+            onClose: () => setState(() => _showHeldVideo = false),
+            onSend: _sendVideo,
+          ),
+      ],
+    );
+  }
+
+  void _startVideoHold() {
+    if (_showHeldVideo || !_refreshCubit.canWrite) return;
+    _composerFocus.unfocus();
+    _videoHold.value = VideoNoteHoldAction.holding;
+    setState(() => _showHeldVideo = true);
+  }
+
+  void _finishVideoHold(VideoNoteHoldAction action) {
+    if (_showHeldVideo && _videoHold.value == VideoNoteHoldAction.holding) {
+      _videoHold.value = action;
+    }
   }
 
   Future<bool> _sendMedia(String text, String dataUrl, {int? seconds}) async {
@@ -809,18 +951,24 @@ class _ConversationScreenState extends State<ConversationScreen>
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
+      barrierColor: Colors.transparent,
+      useSafeArea: false,
       builder: (_) => Dialog.fullscreen(
-        child: VideoNoteCapture(quickTap: true, onSend: _sendVideo),
+        backgroundColor: Colors.transparent,
+        child: VideoNoteCapture(
+          quickTap: true,
+          sendOnStop: true,
+          glassBackground: true,
+          maxFileBytes: ChatMediaPayload.maxFileBytes,
+          onSend: _sendVideo,
+        ),
       ),
     );
   }
 
   Future<bool> _sendVideo(String path, int seconds) async {
     final file = File(path);
-    if (await file.length() > ChatMediaPayload.maxFileBytes) {
-      throw const FormatException('Видеозаметка слишком большая.');
-    }
-    final bytes = await file.readAsBytes();
+    final bytes = await ChatMediaPayload.readBytes(file.openRead());
     final url = ChatMediaPayload.dataUrl(
       'video.mp4',
       bytes,
@@ -1459,7 +1607,7 @@ class _MessageBody extends StatelessWidget {
       );
     }
     if (message.kind == ChatMessageKind.videoMessage) {
-      return VideoNoteMessage(message: message);
+      return VideoNoteMessage(key: ValueKey(message.id), message: message);
     }
     if (message.kind == ChatMessageKind.audio) {
       return VoiceMessage(message: message);
@@ -1580,6 +1728,208 @@ class _MessageBody extends StatelessWidget {
   }
 }
 
+enum _ContactAction { audio, video, storage, search, block }
+
+class _ContactInfoPage extends StatelessWidget {
+  const _ContactInfoPage({
+    required this.contact,
+    required this.showCalls,
+    required this.blockStatus,
+    required this.updatingBlock,
+  });
+
+  final ChatConversationModel contact;
+  final bool showCalls;
+  final ContactBlockStatus? blockStatus;
+  final bool updatingBlock;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final theme = Theme.of(context).colorScheme;
+    final username = contact.username?.trim().replaceFirst(RegExp(r'^@+'), '');
+    final email = contact.email?.trim();
+    final details = <(String, String)>[
+      if (username != null && username.isNotEmpty)
+        ('Имя пользователя', '@$username'),
+      if (email != null && email.isNotEmpty) ('Электронная почта', email),
+    ];
+    final status = blockStatus;
+
+    return Scaffold(
+      key: const Key('contact-info-page'),
+      backgroundColor: AppSettingsGroup.pageColor(context),
+      appBar: AppBar(
+        leadingWidth: 64,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        foregroundColor: theme.onSurface,
+        systemOverlayStyle: colors.dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
+        leading: Center(
+          child: AppComposerSurface(
+            circular: true,
+            child: SizedBox.square(
+              dimension: 48,
+              child: AppBackButton(
+                key: const Key('contact-info-back'),
+                tooltip: tr(context, 'Назад'),
+              ),
+            ),
+          ),
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+          children: [
+            Center(child: _Avatar(conversation: contact, size: 104)),
+            const SizedBox(height: 14),
+            Text(
+              contact.title,
+              textAlign: TextAlign.center,
+              style: AppTypography.pageTitle(context),
+            ),
+            if (contact.isOnline) ...[
+              const SizedBox(height: 4),
+              Text(
+                tr(context, 'в сети'),
+                textAlign: TextAlign.center,
+                style: AppTypography.body(
+                  context,
+                )?.copyWith(color: colors.success),
+              ),
+            ],
+            if (showCalls) ...[
+              const SizedBox(height: 24),
+              Row(
+                key: const Key('contact-info-call-actions'),
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (icon, label, result) in [
+                    (LucideIcons.phone, 'Звонок', _ContactAction.audio),
+                    (LucideIcons.video, 'Видео', _ContactAction.video),
+                  ])
+                    Flexible(
+                      child: SizedBox(
+                        width: 104,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppComposerSurface(
+                              circular: true,
+                              child: SizedBox.square(
+                                dimension: 56,
+                                child: IconButton(
+                                  tooltip: tr(context, label),
+                                  onPressed: () =>
+                                      Navigator.pop(context, result),
+                                  icon: Icon(icon, size: AppIconSizes.standard),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              tr(context, label),
+                              textAlign: TextAlign.center,
+                              style: AppTypography.caption(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (details.isNotEmpty) ...[
+              const SizedBox(height: 26),
+              AppSettingsGroup(
+                radius: 24,
+                children: [
+                  for (final (label, value) in details)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              tr(context, label),
+                              style: AppTypography.caption(
+                                context,
+                              )?.copyWith(color: theme.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: 2),
+                            SelectableText(
+                              value,
+                              style: AppTypography.body(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 20),
+            AppComposerSurface(
+              child: AppSettingsGroup(
+                key: const Key('contact-info-menu'),
+                color: Colors.transparent,
+                radius: 24,
+                dividerInset: 52,
+                children: [
+                  ListTile(
+                    key: const Key('contact-info-storage'),
+                    leading: const Icon(LucideIcons.archive),
+                    title: Text(tr(context, 'Кладовка')),
+                    trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                    onTap: () => Navigator.pop(context, _ContactAction.storage),
+                  ),
+                  ListTile(
+                    leading: const Icon(LucideIcons.search),
+                    title: Text(tr(context, 'Поиск в переписке')),
+                    trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                    onTap: () => Navigator.pop(context, _ContactAction.search),
+                  ),
+                  if (status != null)
+                    ListTile(
+                      enabled: !updatingBlock,
+                      iconColor: status.blockedByMe ? null : colors.error,
+                      textColor: status.blockedByMe ? null : colors.error,
+                      leading: Icon(
+                        status.blockedByMe
+                            ? LucideIcons.lockOpen
+                            : LucideIcons.ban,
+                      ),
+                      title: Text(
+                        tr(
+                          context,
+                          status.blockedByMe
+                              ? 'Разблокировать контакт'
+                              : 'Заблокировать контакт',
+                        ),
+                      ),
+                      onTap: () => Navigator.pop(context, _ContactAction.block),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 Future<void> _showMention(
   BuildContext context,
   String name,
@@ -1589,6 +1939,7 @@ Future<void> _showMention(
   final email = person?.email?.trim();
   final openChat = await showModalBottomSheet<bool>(
     context: context,
+    isScrollControlled: true,
     showDragHandle: true,
     builder: (sheetContext) {
       final colors = Theme.of(sheetContext).colorScheme;
@@ -1600,7 +1951,7 @@ Future<void> _showMention(
       ];
       return SafeArea(
         top: false,
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2172,6 +2523,8 @@ class _Composer extends StatelessWidget {
     required this.onFiles,
     required this.onGallery,
     required this.onVideo,
+    required this.onVideoHoldStart,
+    required this.onVideoHoldEnd,
     this.channelName,
     required this.focusNode,
   });
@@ -2185,6 +2538,8 @@ class _Composer extends StatelessWidget {
   final VoidCallback onFiles;
   final VoidCallback onGallery;
   final VoidCallback onVideo;
+  final VoidCallback onVideoHoldStart;
+  final ValueChanged<VideoNoteHoldAction> onVideoHoldEnd;
   final String? channelName;
 
   @override
@@ -2213,6 +2568,8 @@ class _Composer extends StatelessWidget {
       onFiles: onFiles,
       onGallery: onGallery,
       onVideo: onVideo,
+      onVideoHoldStart: onVideoHoldStart,
+      onVideoHoldEnd: onVideoHoldEnd,
       textField: TextField(
         focusNode: focusNode,
         key: const Key('conversation-composer'),

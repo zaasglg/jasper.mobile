@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import home_widget
 import UIKit
@@ -9,6 +10,7 @@ import UserNotifications
   private var systemIncomingCall: SystemIncomingCall?
   private var assistantChannel: FlutterMethodChannel?
   private var shareChannel: FlutterMethodChannel?
+  private var videoNoteChannel: FlutterMethodChannel?
   private var assistantObserver: NSObjectProtocol?
 
   override func application(
@@ -16,6 +18,11 @@ import UserNotifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
+    if let registrar = registrar(forPlugin: "JosparVideoNotePreview") {
+      let videoNotes = FlutterMethodChannel(name: "jospar/video_note_preview", binaryMessenger: registrar.messenger())
+      videoNoteChannel = videoNotes
+      videoNotes.setMethodCallHandler(Self.handleVideoNotePreview)
+    }
     if #available(iOS 17, *) {
       HomeWidgetBackgroundWorker.setPluginRegistrantCallback { registry in
         GeneratedPluginRegistrant.register(with: registry)
@@ -46,6 +53,23 @@ import UserNotifications
       }
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  private static func handleVideoNotePreview(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard call.method == "thumbnail", let path = call.arguments as? String else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    DispatchQueue.global(qos: .utility).async {
+      let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+      generator.appliesPreferredTrackTransform = true
+      generator.maximumSize = CGSize(width: 320, height: 320)
+      let previewTime = CMTime(value: 120, timescale: 1000)
+      let frame = (try? generator.copyCGImage(at: previewTime, actualTime: nil))
+        ?? (try? generator.copyCGImage(at: .zero, actualTime: nil))
+      let data = frame.flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.78) }
+      DispatchQueue.main.async { result(data.map { FlutterStandardTypedData(bytes: $0) }) }
+    }
   }
 
   private static func handleSharedImport(_ call: FlutterMethodCall, result: @escaping FlutterResult) {

@@ -1,3 +1,5 @@
+import '../../domain/entities/inbox_voice_clip.dart';
+import '../../domain/repositories/inbox_voice_repository.dart';
 import '../../domain/entities/inbox_attachment.dart';
 import '../../domain/repositories/inbox_attachments_repository.dart';
 import 'dart:async';
@@ -180,14 +182,44 @@ class InboxCubit extends Cubit<InboxState> {
     }
   }
 
-  Future<bool> create(String title) async {
+  Future<String> loadVoiceSource(String taskId, String fileId) {
+    final repository = _repository;
+    if (repository is! InboxVoiceRepository) {
+      throw const InboxException('Запись недоступна');
+    }
+    return (repository as InboxVoiceRepository).loadVoiceSource(taskId, fileId);
+  }
+
+  Future<String> transcribeVoice(
+    String taskId,
+    String fileId,
+    String language,
+  ) {
+    final repository = _repository;
+    if (repository is! InboxVoiceRepository) {
+      throw const InboxException('Сервис расшифровки не настроен.');
+    }
+    return (repository as InboxVoiceRepository).transcribeVoice(
+      taskId,
+      fileId,
+      language,
+    );
+  }
+
+  Future<bool> create(String title, {InboxVoiceClip? voice}) async {
     final value = title.trim();
     if (value.isEmpty || state.isCreating) return false;
     _loadRevision++;
     _reloadPending = true;
     emit(state.copyWith(isCreating: true, clearCreationError: true));
     try {
-      if (state.draftFiles.isEmpty) {
+      if (voice != null) {
+        final repository = _repository;
+        if (repository is! InboxVoiceRepository) {
+          throw const InboxException('Не удалось сохранить запись.');
+        }
+        await (repository as InboxVoiceRepository).createVoice(value, voice);
+      } else if (state.draftFiles.isEmpty) {
         await _repository.createInbox(title: value);
       } else {
         final repository = _repository;
@@ -208,7 +240,7 @@ class InboxCubit extends Cubit<InboxState> {
         state.copyWith(
           isCreating: false,
           clearCreationError: true,
-          draftFiles: const [],
+          draftFiles: voice == null ? const [] : state.draftFiles,
         ),
       );
       return true;

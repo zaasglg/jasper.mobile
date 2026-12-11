@@ -233,7 +233,7 @@ class _ActivityBodyState extends State<_ActivityBody> {
                     onProject:
                         entry.projectName != null && entry.projectId != null
                         ? () => context.push(
-                            '/projects/${Uri.encodeComponent(entry.projectId!)}',
+                            '/activity/project/${Uri.encodeComponent(entry.projectId!)}',
                             extra: ProjectModel(
                               id: entry.projectId!,
                               name: entry.projectName!,
@@ -431,6 +431,10 @@ class _NotificationTile extends StatelessWidget {
         : sameDay
         ? '${two(date.hour)}:${two(date.minute)}'
         : '${two(date.day)}.${two(date.month)}.${date.year}';
+    final preview = entry.text.replaceAllMapped(
+      RegExp(r'@\[([^\]\r\n]+)\]'),
+      (match) => '@${match[1]}',
+    );
     final canOpen = entry.taskId != null || entry.threadId != null;
     final colors = AppColors.of(context);
     return Material(
@@ -440,7 +444,7 @@ class _NotificationTile extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 14),
+            padding: const EdgeInsets.symmetric(vertical: 10),
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(color: AppColors.of(context).border),
@@ -450,11 +454,11 @@ class _NotificationTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 40,
-                  height: 40,
+                  width: 32,
+                  height: 32,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: AppColors.accent.withValues(alpha: 0.07),
+                    color: colors.accent.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: emoji != null
@@ -468,8 +472,8 @@ class _NotificationTile extends StatelessWidget {
                           mention
                               ? LucideIcons.atSign
                               : LucideIcons.messageSquare,
-                          size: 20,
-                          color: AppColors.accent,
+                          size: 17,
+                          color: colors.accent,
                         ),
                 ),
                 const SizedBox(width: 12),
@@ -527,9 +531,7 @@ class _NotificationTile extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        entry.text.isEmpty
-                            ? tr(context, 'Вложение')
-                            : entry.text,
+                        preview.isEmpty ? tr(context, 'Вложение') : preview,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -538,31 +540,32 @@ class _NotificationTile extends StatelessWidget {
                           color: AppColors.of(context).muted,
                         ),
                       ),
-                      if (onWorkspace != null || onProject != null)
+                      if (onWorkspace != null ||
+                          onProject != null ||
+                          onReply != null)
                         Wrap(
-                          spacing: 12,
+                          spacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             if (onWorkspace != null)
-                              _NotificationLink(
+                              _NotificationAction(
+                                icon: LucideIcons.building2,
                                 label: entry.workspaceName!,
                                 onTap: onWorkspace!,
                               ),
                             if (onProject != null)
-                              _NotificationLink(
+                              _NotificationAction(
+                                icon: LucideIcons.folder,
                                 label: entry.projectName!,
                                 onTap: onProject!,
                               ),
+                            if (onReply != null)
+                              _NotificationAction(
+                                icon: LucideIcons.reply,
+                                label: tr(context, 'Ответить'),
+                                onTap: onReply!,
+                              ),
                           ],
-                        ),
-                      if (onReply != null)
-                        TextButton.icon(
-                          onPressed: onReply,
-                          icon: const Icon(LucideIcons.reply, size: 16),
-                          label: Text(tr(context, 'Ответить')),
-                          style: TextButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            foregroundColor: colors.accent,
-                          ),
                         ),
                     ],
                   ),
@@ -587,22 +590,32 @@ class _NotificationTile extends StatelessWidget {
   }
 }
 
-class _NotificationLink extends StatelessWidget {
-  const _NotificationLink({required this.label, required this.onTap});
+class _NotificationAction extends StatelessWidget {
+  const _NotificationAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
+  final IconData icon;
   final String label;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => TextButton(
-    onPressed: onTap,
-    style: TextButton.styleFrom(
-      padding: EdgeInsets.zero,
-      foregroundColor: AppColors.of(context).accent,
-    ),
-    child: Text(
-      label,
-      style: const TextStyle(decoration: TextDecoration.underline),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return TextButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 14),
+      label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      style: TextButton.styleFrom(
+        foregroundColor: colors.accent,
+        backgroundColor: colors.accent.withValues(alpha: .09),
+        minimumSize: const Size(0, 28),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    );
+  }
 }

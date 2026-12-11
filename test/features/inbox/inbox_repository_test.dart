@@ -1,3 +1,4 @@
+import 'package:jospar/features/inbox/domain/entities/inbox_voice_clip.dart';
 import 'package:jospar/features/inbox/data/models/inbox_task_dto.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -113,6 +114,66 @@ void main() {
     expect(adapter.createdTitle, 'Новая задача');
   });
 
+  test(
+    'voice creation and transcription use the website API contract',
+    () async {
+      final adapter = _InboxApiAdapter();
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/'))
+        ..httpClientAdapter = adapter;
+      final repository = InboxRepositoryImpl(dio);
+      const clip = InboxVoiceClip(
+        id: 'a68ec799-33dd-4534-a409-6cde3cfd69b8',
+        dataUrl: 'data:audio/mp4;base64,AAAADGZ0eXA=',
+        durationSeconds: 12,
+      );
+
+      await repository.createVoice(' Голосовая заметка ', clip);
+      expect(adapter.lastRequest!.method, 'POST');
+      expect(adapter.lastRequest!.path, 'inbox');
+      expect(adapter.lastRequest!.data, {
+        'title': 'Голосовая заметка',
+        'voice': {
+          'id': clip.id,
+          'content': clip.dataUrl,
+          'durationSeconds': 12,
+        },
+      });
+      expect(
+        await repository.transcribeVoice('inbox-1', clip.id, 'kk'),
+        'Сәлем',
+      );
+      expect(adapter.lastRequest!.method, 'POST');
+      expect(
+        adapter.lastRequest!.path,
+        'inbox/inbox-1/voice/${clip.id}/transcription',
+      );
+      expect(adapter.lastRequest!.queryParameters, {'language': 'kk'});
+      expect(adapter.lastRequest!.receiveTimeout, const Duration(seconds: 190));
+    },
+  );
+
+  test('loads the recording when list metadata has no audio data', () async {
+    final adapter = _InboxApiAdapter();
+    final repository = InboxRepositoryImpl(
+      Dio(BaseOptions(baseUrl: 'https://example.test/api/'))
+        ..httpClientAdapter = adapter,
+    );
+    final task = InboxTaskDto.fromJson({
+      'id': 'voice-task',
+      'title': 'Голосовая заметка',
+      'detail':
+          '{"files":[{"id":"clip","type":"audio/mp4","durationSeconds":12}]}',
+    }).toEntity();
+    expect(task.voiceClips.single.durationSeconds, 12);
+    expect(task.voiceClips.single.dataUrl, isEmpty);
+    expect(
+      await repository.loadVoiceSource(task.id, task.voiceClips.single.id),
+      'data:audio/mp4;base64,AAAADGZ0eXA=',
+    );
+    expect(adapter.lastRequest!.path, 'inbox/voice-task');
+    expect(adapter.lastRequest!.method, 'GET');
+  });
+
   test('completes an inbox task using documented endpoint', () async {
     final adapter = _InboxApiAdapter();
     final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/'))
@@ -139,6 +200,15 @@ class _InboxApiAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     lastRequest = options;
+    if (options.path == 'inbox/voice-task') {
+      return _jsonResponse(
+        '{"id":"voice-task","detail":{"files":[{"id":"clip","type":"audio/mp4",'
+        '"durationSeconds":12,"dataUrl":"data:audio/mp4;base64,AAAADGZ0eXA="}]}}',
+      );
+    }
+    if (options.path.endsWith('/transcription')) {
+      return _jsonResponse('{"text":"Сәлем"}');
+    }
     if (options.path == 'inbox/inbox-1' ||
         options.path == 'inbox/inbox-1/move') {
       return _jsonResponse('{}');

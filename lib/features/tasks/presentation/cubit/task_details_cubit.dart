@@ -623,6 +623,70 @@ class TaskDetailsCubit extends Cubit<TaskDetailsState> {
     );
   }
 
+  /// Without [listId] the element is a new top-level one: it goes to the last
+  /// checklist, which is created on demand.
+  Future<bool> addChecklistItem(
+    String text, {
+    String? listId,
+    String? sectionId,
+    String? parentId,
+  }) async {
+    final value = text.trim();
+    if (value.isEmpty || state.isSaving) return false;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final item = TaskChecklistItemModel(
+      id: 'check_${stamp}_mobile',
+      text: value,
+      parentId: parentId,
+    );
+    final lists = state.detail.checklists;
+    if (listId == null && lists.isEmpty) {
+      return _saveDetail(
+        state.detail.copyWith(
+          checklists: [
+            TaskChecklistModel(
+              id: 'checklist_${stamp}_mobile',
+              name: defaultChecklistName,
+              items: [item],
+            ),
+          ],
+        ),
+      );
+    }
+    final targetId = listId ?? lists.last.id;
+    final target = lists.where((list) => list.id == targetId).firstOrNull;
+    final items = sectionId == null
+        ? target?.items
+        : target?.sections
+              .where((section) => section.id == sectionId)
+              .firstOrNull
+              ?.items;
+    if (items == null ||
+        (parentId != null && !items.any((entry) => entry.id == parentId))) {
+      return false;
+    }
+    return _saveDetail(
+      state.detail.copyWith(
+        checklists: [
+          for (final list in lists)
+            if (list.id != targetId)
+              list
+            else if (sectionId == null)
+              list.copyWith(items: [...list.items, item])
+            else
+              list.copyWith(
+                sections: [
+                  for (final section in list.sections)
+                    section.id == sectionId
+                        ? section.copyWith(items: [...section.items, item])
+                        : section,
+                ],
+              ),
+        ],
+      ),
+    );
+  }
+
   Future<void> modifyChecklist(
     String id,
     TaskChecklistModel Function(TaskChecklistModel) change,

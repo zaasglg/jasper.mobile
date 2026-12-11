@@ -1,5 +1,7 @@
 import 'dart:convert';
 import '../../domain/entities/inbox_attachment.dart';
+import '../../domain/entities/inbox_voice_clip.dart';
+import '../../domain/repositories/inbox_voice_repository.dart';
 import '../../domain/repositories/inbox_attachments_repository.dart';
 import '../../domain/entities/inbox_task_detail.dart';
 import 'package:dio/dio.dart';
@@ -14,7 +16,8 @@ class InboxRepositoryImpl
     implements
         InboxRepository,
         InboxActionsRepository,
-        InboxAttachmentsRepository {
+        InboxAttachmentsRepository,
+        InboxVoiceRepository {
   InboxRepositoryImpl(this._dio);
 
   final Dio _dio;
@@ -211,6 +214,62 @@ class InboxRepositoryImpl
   );
 
   @override
+  Future<String> loadVoiceSource(String taskId, String fileId) async {
+    final response = await _dio.get<dynamic>(
+      'inbox/${Uri.encodeComponent(taskId)}',
+    );
+    final task = InboxTaskDto.fromJson(_object(response.data)).toEntity();
+    final clip = task.voiceClips.where((clip) => clip.id == fileId).firstOrNull;
+    if (clip != null && clip.dataUrl.isNotEmpty) return clip.dataUrl;
+    throw const InboxException('Запись недоступна');
+  }
+
+  @override
+  Future<void> createVoice(String title, InboxVoiceClip clip) async {
+    try {
+      await _dio.post<dynamic>(
+        'inbox',
+        data: {
+          'title': title.trim(),
+          'voice': {
+            'id': clip.id,
+            'content': clip.dataUrl,
+            'durationSeconds': clip.durationSeconds,
+          },
+        },
+      );
+    } on DioException catch (error) {
+      throw InboxException(_messageFor(error, creating: true));
+    }
+  }
+
+  @override
+  Future<String> transcribeVoice(
+    String taskId,
+    String fileId,
+    String language,
+  ) async {
+    try {
+      final response = await _dio.post<dynamic>(
+        'inbox/${Uri.encodeComponent(taskId)}/voice/${Uri.encodeComponent(fileId)}/transcription',
+        queryParameters: {'language': language},
+        options: Options(receiveTimeout: const Duration(seconds: 190)),
+      );
+      final text = _object(response.data)['text'];
+      if (text is String) return text;
+    } on DioException catch (error) {
+      throw InboxException(switch (error.response?.statusCode) {
+        503 => 'Сервис расшифровки не настроен.',
+        429 => 'Уже идёт расшифровка другой записи. Попробуйте чуть позже.',
+        _ => 'Не удалось расшифровать запись. Попробуйте ещё раз.',
+      });
+    }
+    throw const InboxException(
+      'Не удалось расшифровать запись. Попробуйте ещё раз.',
+    );
+  }
+
+  @override
   Future<void> createInbox({required String title}) async {
     try {
       await _dio.post<dynamic>(
@@ -332,4 +391,3 @@ class InboxRepositoryImpl
     }
   }
 }
-

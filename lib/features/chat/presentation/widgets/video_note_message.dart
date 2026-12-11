@@ -1,10 +1,12 @@
 import 'package:jospar/core/localization/app_translations.dart';
+import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart'
-    show kDebugMode, debugPrint, debugPrintStack;
+    show kDebugMode, kIsWeb, defaultTargetPlatform, debugPrint, debugPrintStack;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
@@ -21,11 +23,14 @@ class VideoNoteMessage extends StatelessWidget {
   Widget build(BuildContext context) => VideoNotePlayer(
     id: message.id,
     durationLabel: message.formattedDuration,
-    loadBytes: () async {
+    loadThumbnail: message.attachmentDataUrl != null || sl.isRegistered<Dio>(),
+    loadBytes: (cancelToken) async {
       final url = message.attachmentDataUrl;
       return url != null
           ? ChatAttachmentLoader.decodePayload(url)
-          : ChatAttachmentLoader(sl<Dio>()).load(message.id);
+          : ChatAttachmentLoader(
+              sl<Dio>(),
+            ).load(message.id, cancelToken: cancelToken);
     },
   );
 }
@@ -37,13 +42,15 @@ class VideoNotePlayer extends StatefulWidget {
     this.loadBytes,
     this.networkSource,
     this.showPreview = false,
+    this.loadThumbnail = false,
     this.durationLabel,
   }) : assert((loadBytes == null) != (networkSource == null));
 
   final String id;
-  final Future<Uint8List> Function()? loadBytes;
+  final Future<Uint8List> Function(CancelToken)? loadBytes;
   final Uri? networkSource;
   final bool showPreview;
+  final bool loadThumbnail;
   final String? durationLabel;
 
   @override
@@ -51,14 +58,99 @@ class VideoNotePlayer extends StatefulWidget {
 }
 
 class _VideoNotePlayerState extends State<VideoNotePlayer> {
+  static const _previewChannel = MethodChannel('jospar/video_note_preview');
+  static const _thumbnailCacheLimit = 32;
+  static final _thumbnailCache = <String, Uint8List>{};
+  static Future<void> _previewQueue = Future.value();
+
+  final _cancelDownload = CancelToken();
   VideoPlayerController? _player;
   File? _file;
+  Future<File?>? _fileLoad;
+  Uint8List? _thumbnail;
   bool _busy = false;
   String? _error;
   @override
   void initState() {
     super.initState();
-    if (widget.showPreview) _load();
+    if (widget.showPreview) {
+      unawaited(_load());
+    } else if (widget.loadThumbnail &&
+        widget.loadBytes != null &&
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android)) {
+      final cached = _thumbnailCache.remove(widget.id);
+      if (cached != null) {
+        _thumbnailCache[widget.id] = cached;
+        _thumbnail = cached;
+      } else {
+        _previewQueue = _previewQueue.then((_) => _loadThumbnail());
+      }
+    }
+  }
+
+  Future<void> _loadThumbnail() async {
+    if (!mounted) return;
+    final cached = _thumbnailCache[widget.id];
+    if (cached != null) {
+      setState(() => _thumbnail = cached);
+      return;
+    }
+    try {
+      final file = await _loadLocalFile();
+      if (!mounted || file == null) return;
+      final bytes = await _previewChannel
+          .invokeMethod<Uint8List>('thumbnail', file.path)
+          .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      if (bytes != null && bytes.isNotEmpty) {
+        _thumbnailCache[widget.id] = bytes;
+        if (_thumbnailCache.length > _thumbnailCacheLimit) {
+          _thumbnailCache.remove(_thumbnailCache.keys.first);
+        }
+        setState(() => _thumbnail = bytes);
+        return;
+      }
+    } catch (_) {}
+
+    if (mounted) await _load();
+  }
+
+  Future<File?> _loadLocalFile() async {
+    final file = _file;
+    if (file != null) return file;
+    final pending = _fileLoad;
+    if (pending != null) return pending;
+    final request = _downloadLocalFile();
+    _fileLoad = request;
+    try {
+      return await request;
+    } finally {
+      _fileLoad = null;
+    }
+  }
+
+  Future<File?> _downloadLocalFile() async {
+    final bytes = await widget.loadBytes!(_cancelDownload);
+    if (!mounted) return null;
+    final extension = ChatAttachmentLoader.videoExtension(bytes);
+    final dir = await getTemporaryDirectory();
+    if (!mounted) return null;
+    final file = File(
+      '${dir.path}/video-note-${DateTime.now().microsecondsSinceEpoch}.$extension',
+    );
+    try {
+      await file.writeAsBytes(bytes);
+    } catch (_) {
+      await _delete(file);
+      rethrow;
+    }
+    if (!mounted) {
+      await _delete(file);
+      return null;
+    }
+    return _file = file;
   }
 
   Future<VideoPlayerController?> _load() async {
@@ -75,23 +167,12 @@ class _VideoNotePlayerState extends State<VideoNotePlayer> {
       if (source != null) {
         player = VideoPlayerController.networkUrl(source.removeFragment());
       } else {
-        final bytes = await widget.loadBytes!();
-        if (!mounted) return null;
-        final extension = ChatAttachmentLoader.videoExtension(bytes);
-        final dir = await getTemporaryDirectory();
-        final file = File(
-          '${dir.path}/video-note-${DateTime.now().microsecondsSinceEpoch}.$extension',
-        );
-        await file.writeAsBytes(bytes);
-        if (!mounted) {
-          await _delete(file);
-          return null;
-        }
-        _file = file;
+        final file = await _loadLocalFile();
+        if (!mounted || file == null) return null;
         player = VideoPlayerController.file(file);
       }
       _player = player;
-      await player.initialize();
+      await player.initialize().timeout(const Duration(seconds: 12));
       return mounted ? player : null;
     } catch (error, stack) {
       await _playbackError(error, stack);
@@ -125,9 +206,11 @@ class _VideoNotePlayerState extends State<VideoNotePlayer> {
     }
     final player = _player;
     _player = null;
-    await player?.dispose();
     final file = _file;
     _file = null;
+    if (player != null) {
+      unawaited(player.dispose().catchError((Object _) {}));
+    }
     if (file != null) await _delete(file);
     if (mounted) {
       setState(() => _error = 'Не удалось воспроизвести. Повторить');
@@ -142,6 +225,7 @@ class _VideoNotePlayerState extends State<VideoNotePlayer> {
 
   @override
   void dispose() {
+    _cancelDownload.cancel();
     _player?.dispose();
     final file = _file;
     if (file != null) _delete(file);
@@ -152,28 +236,33 @@ class _VideoNotePlayerState extends State<VideoNotePlayer> {
     final theme = Theme.of(context).colorScheme;
     final playing = value?.isPlaying ?? false;
     final position = value?.position.inSeconds ?? 0;
-    final duration = value?.duration.inSeconds ?? 0;
     final time = playing
         ? '${position ~/ 60}:${(position % 60).toString().padLeft(2, '0')}'
         : widget.durationLabel;
-    final progress = duration == 0
-        ? 0.0
-        : ((value?.position.inMilliseconds ?? 0) /
-                  value!.duration.inMilliseconds)
-              .clamp(0.0, 1.0);
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (value?.isInitialized == true) VideoCover(controller: _player!),
-        if (!playing) const ColoredBox(color: Colors.black26),
-        Padding(
-          padding: const EdgeInsets.all(3),
-          child: CircularProgressIndicator(
-            value: progress,
-            strokeWidth: 3,
-            backgroundColor: Colors.white38,
-            color: theme.primary,
+        if (value?.isInitialized == true)
+          VideoCover(controller: _player!)
+        else if (_thumbnail case final bytes?)
+          Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || !identical(_thumbnail, bytes)) return;
+                _thumbnailCache.remove(widget.id);
+                setState(() => _thumbnail = null);
+                unawaited(_load());
+              });
+              return const SizedBox.expand();
+            },
           ),
+        if (!playing) const ColoredBox(color: Colors.black26),
+        VideoNoteProgressRing(
+          progress: value == null ? 0 : videoNotePlaybackProgress(value),
+          color: theme.primary,
         ),
         if (!playing)
           Center(
@@ -262,7 +351,7 @@ class _VideoNotePlayerState extends State<VideoNotePlayer> {
       );
     }
     return Semantics(
-      label: tr(context, 'Видеозаметка'),
+      label: tr(context, _error ?? 'Видеозаметка'),
       button: true,
       child: SizedBox(
         width: 210,
@@ -276,50 +365,83 @@ class _VideoNotePlayerState extends State<VideoNotePlayer> {
               child: player?.value.isInitialized == true
                   ? ValueListenableBuilder<VideoPlayerValue>(
                       valueListenable: player!,
-                      builder: (_, value, _) => Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          VideoCover(controller: player),
-                          if (!value.isPlaying)
-                            const Center(
-                              child: Icon(
-                                LucideIcons.play,
-                                color: Colors.white,
-                                size: 40,
-                              ),
+                      builder: (_, value, _) => LayoutBuilder(
+                        builder: (_, constraints) {
+                          final center = constraints.biggest.center(
+                            Offset.zero,
+                          );
+                          bool seekAroundEdge(Offset position) {
+                            final delta = position - center;
+                            if (delta.distance < center.dx - 28) return false;
+                            final sweep =
+                                (math.atan2(delta.dy, delta.dx) + math.pi / 2) %
+                                (2 * math.pi);
+                            final micros =
+                                value.duration.inMicroseconds *
+                                sweep /
+                                (2 * math.pi);
+                            unawaited(
+                              player
+                                  .seekTo(
+                                    Duration(microseconds: micros.round()),
+                                  )
+                                  .catchError(_playbackError),
+                            );
+                            return true;
+                          }
+
+                          return GestureDetector(
+                            onTapUp: (details) {
+                              if (!seekAroundEdge(details.localPosition)) {
+                                unawaited(_toggle());
+                              }
+                            },
+                            onPanUpdate: (details) =>
+                                seekAroundEdge(details.localPosition),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                VideoCover(controller: player),
+                                VideoNoteProgressRing(
+                                  progress: videoNotePlaybackProgress(value),
+                                  color: AppColors.accent,
+                                ),
+                                if (!value.isPlaying)
+                                  const Center(
+                                    child: Icon(
+                                      LucideIcons.play,
+                                      color: Colors.white,
+                                      size: 40,
+                                    ),
+                                  ),
+                              ],
                             ),
-                          Positioned(
-                            bottom: 24,
-                            left: 40,
-                            right: 40,
-                            child: VideoProgressIndicator(
-                              player,
-                              allowScrubbing: true,
-                              colors: const VideoProgressColors(
-                                playedColor: AppColors.accent,
-                                backgroundColor: Colors.white38,
-                              ),
-                            ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     )
+                  : _thumbnail != null
+                  ? _roundPreview(context, null)
                   : Center(
                       child: _busy
                           ? const CircularProgressIndicator()
                           : Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(
-                                  LucideIcons.video,
+                                Icon(
+                                  _error == null
+                                      ? LucideIcons.play
+                                      : LucideIcons.rotateCcw,
                                   size: 40,
                                   color: AppColors.accent,
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  _error ??
-                                      widget.durationLabel ??
-                                      'Видеозаметка',
+                                  _error != null
+                                      ? tr(context, _error!)
+                                      : widget.durationLabel ??
+                                            tr(context, 'Видеозаметка'),
+                                  textAlign: TextAlign.center,
                                   style: const TextStyle(
                                     color: AppColors.accent,
                                   ),

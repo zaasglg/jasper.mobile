@@ -67,7 +67,7 @@ class TaskCommentAttachment extends StatelessWidget {
           showPreview: true,
           networkSource: networkSource,
           loadBytes: networkSource == null
-              ? () async => ChatAttachmentLoader.decodePayload(source)
+              ? (_) async => ChatAttachmentLoader.decodePayload(source)
               : null,
         ),
       );

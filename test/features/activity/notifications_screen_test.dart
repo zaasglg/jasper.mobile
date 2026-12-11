@@ -1,3 +1,15 @@
+import 'package:jospar/core/router/app_router.dart';
+import 'package:jospar/core/storage/workspace_selection_storage.dart';
+import 'package:jospar/features/projects/presentation/cubit/projects_cubit.dart';
+import 'package:jospar/features/projects/domain/repositories/project_repository.dart';
+import 'package:jospar/features/projects/presentation/screens/project_details_screen.dart';
+import 'package:jospar/features/workspaces/presentation/cubit/workspace_cubit.dart';
+import 'package:jospar/features/workspaces/domain/repositories/workspace_repository.dart';
+import 'package:jospar/features/profile/presentation/cubit/profile_cubit.dart';
+import 'package:jospar/features/profile/domain/repositories/profile_repository.dart';
+import 'package:jospar/features/kanban/presentation/cubit/kanban_cubit.dart';
+import 'package:jospar/features/kanban/domain/repositories/kanban_repository.dart';
+import 'package:jospar/features/kanban/domain/entities/kanban_board_data.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:jospar/core/theme/app_theme.dart';
@@ -30,6 +42,49 @@ class _Repository implements ActivityRepository {
 void main() {
   tearDown(() => sl.reset());
 
+  testWidgets('opens the project board above notifications and returns', (
+    tester,
+  ) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    sl.registerSingleton<ActivityRepository>(
+      _Repository([
+        const ActivityEntry(
+          id: 'project-notification',
+          title: 'Новое событие',
+          text: 'Задача обновлена',
+          projectId: 'project-1',
+          projectName: 'Проект из уведомления',
+        ),
+      ]),
+    );
+    sl.registerFactory(() => ProjectsCubit(_Projects()));
+    sl.registerFactory(() => ProfileCubit(_Profile()));
+    sl.registerFactory(
+      () => WorkspaceCubit(
+        repository: _Workspaces(),
+        selectionStorage: _Selection(),
+      ),
+    );
+    final board = _Board();
+    sl.registerFactory(() => KanbanCubit(board));
+
+    appRouter.go('/activity/notifications');
+    await tester.pumpWidget(MaterialApp.router(routerConfig: appRouter));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Проект из уведомления'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProjectDetailsScreen), findsOneWidget);
+    expect(board.loaded, ['project-1']);
+    expect(find.byType(ActivityScreen), findsNothing);
+    expect(tester.takeException(), isNull);
+    appRouter.pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(ActivityScreen), findsOneWidget);
+    expect(find.byType(ProjectDetailsScreen), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final dark in [false, true]) {
     testWidgets('notifications remain readable and open tasks, dark: $dark', (
       tester,
@@ -59,7 +114,7 @@ void main() {
           const ActivityEntry(
             id: 'mention:2',
             title: 'Автор с длинным именем',
-            text: 'Вас ждут в обсуждении',
+            text: '@[Анна] ждёт вас в обсуждении',
           ),
         ]),
       );
@@ -113,6 +168,7 @@ void main() {
         scrollable: list,
       );
       expect(find.text('Упомянули вас'), findsOneWidget);
+      expect(find.text('@Анна ждёт вас в обсуждении'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Текст сообщения с реакцией'),
         -120,
@@ -158,7 +214,7 @@ void main() {
               Scaffold(body: Text('Workspace ${state.pathParameters['id']}')),
         ),
         GoRoute(
-          path: '/projects/:id',
+          path: '/activity/project/:id',
           builder: (_, state) =>
               Scaffold(body: Text('Project ${state.pathParameters['id']}')),
         ),
@@ -180,10 +236,7 @@ void main() {
       ('Команда', 'Workspace workspace'),
       ('Проект', 'Project project'),
     ]) {
-      expect(
-        tester.widget<Text>(find.text(label)).style!.decoration,
-        TextDecoration.underline,
-      );
+      expect(find.widgetWithText(TextButton, label), findsOneWidget);
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
       expect(find.text(destination), findsOneWidget);
@@ -254,4 +307,43 @@ void main() {
     expect(find.text('Последние события'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _Projects implements ProjectRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Profile implements ProfileRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Workspaces implements WorkspaceRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Selection implements WorkspaceSelectionStorage {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Board implements KanbanRepository {
+  final loaded = <String>[];
+  @override
+  Future<KanbanBoardData> loadBoard(
+    String projectId, {
+    String? search,
+    int take = 100,
+    int skip = 0,
+  }) async {
+    loaded.add(projectId);
+    return const KanbanBoardData(columns: [], tasks: []);
+  }
+
+  @override
+  void cancelPendingLoads() {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

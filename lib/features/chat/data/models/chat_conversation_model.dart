@@ -175,6 +175,7 @@ class ChatConversationModel extends Equatable {
   static const _unchanged = Object();
   ChatConversationModel copyWith({
     String? threadId,
+    String? workspaceId,
     bool? canWrite,
     int? unreadCount,
     Object? email = _unchanged,
@@ -195,7 +196,7 @@ class ChatConversationModel extends Equatable {
       imageUrl: identical(imageUrl, _unchanged)
           ? this.imageUrl
           : imageUrl as String?,
-      workspaceId: workspaceId,
+      workspaceId: workspaceId ?? this.workspaceId,
       archivedAt: archivedAt,
       archivedByParentId: archivedByParentId,
       canManage: canManage,

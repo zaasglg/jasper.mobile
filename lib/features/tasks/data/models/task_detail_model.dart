@@ -1,5 +1,7 @@
 import '../../domain/entities/task_resource_model.dart';
 export '../../domain/entities/task_resource_model.dart';
+import 'checklist_tree.dart';
+export 'checklist_tree.dart';
 import '../../../projects/domain/entities/project_task_model.dart';
 import '../../../projects/data/models/project_task_dto.dart';
 import 'task_label_dto.dart';
@@ -7,7 +9,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../domain/entities/task_label_model.dart';
 
-const _unchangedChecklistDate = Object();
+const _unchangedChecklistValue = Object();
 
 class TaskDetailsPayload extends Equatable {
   const TaskDetailsPayload({
@@ -68,9 +70,8 @@ class TaskDetailModel extends Equatable {
             TaskChecklistModel(
               id: 'legacy-checklist',
               name: 'Чек-лист',
-              items: _modelList(
-                legacyChecklist,
-                TaskChecklistItemModel.fromJson,
+              items: limitNesting(
+                _modelList(legacyChecklist, TaskChecklistItemModel.fromJson),
               ),
             ),
           ]
@@ -188,7 +189,9 @@ class TaskChecklistModel extends Equatable {
     return TaskChecklistModel(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? 'Чек-лист',
-      items: _modelList(json['items'], TaskChecklistItemModel.fromJson),
+      items: limitNesting(
+        _modelList(json['items'], TaskChecklistItemModel.fromJson),
+      ),
       sections: _modelList(
         json['sections'],
         TaskChecklistSectionModel.fromJson,
@@ -254,7 +257,9 @@ class TaskChecklistSectionModel extends Equatable {
     return TaskChecklistSectionModel(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? 'Раздел',
-      items: _modelList(json['items'], TaskChecklistItemModel.fromJson),
+      items: limitNesting(
+        _modelList(json['items'], TaskChecklistItemModel.fromJson),
+      ),
       raw: Map<String, Object?>.from(json),
     );
   }
@@ -296,6 +301,7 @@ class TaskChecklistItemModel extends Equatable {
     this.done = false,
     this.dueDate,
     this.assigneeIds = const <String>[],
+    this.parentId,
     this.raw = const <String, Object?>{},
   });
 
@@ -306,6 +312,9 @@ class TaskChecklistItemModel extends Equatable {
       done: json['done'] == true,
       dueDate: _parseDate(json['dueDate']),
       assigneeIds: _stringList(json['assigneeIds']),
+      parentId: json['parentId'] == json['id']
+          ? null
+          : _optionalString(json['parentId']),
       raw: Map<String, Object?>.from(json),
     );
   }
@@ -315,10 +324,12 @@ class TaskChecklistItemModel extends Equatable {
   final bool done;
   final DateTime? dueDate;
   final List<String> assigneeIds;
+  final String? parentId;
   final Map<String, Object?> raw;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    ...raw,
+    ...Map.of(raw)..remove('parentId'),
+    if (parentId != null) 'parentId': parentId,
     'id': id,
     'text': text,
     'done': done,
@@ -330,18 +341,22 @@ class TaskChecklistItemModel extends Equatable {
     String? id,
     String? text,
     bool? done,
-    Object? dueDate = _unchangedChecklistDate,
+    Object? dueDate = _unchangedChecklistValue,
     List<String>? assigneeIds,
+    Object? parentId = _unchangedChecklistValue,
     Map<String, Object?>? raw,
   }) {
     return TaskChecklistItemModel(
       id: id ?? this.id,
       text: text ?? this.text,
       done: done ?? this.done,
-      dueDate: identical(dueDate, _unchangedChecklistDate)
+      dueDate: identical(dueDate, _unchangedChecklistValue)
           ? this.dueDate
           : dueDate as DateTime?,
       assigneeIds: assigneeIds ?? this.assigneeIds,
+      parentId: identical(parentId, _unchangedChecklistValue)
+          ? this.parentId
+          : parentId as String?,
       raw: raw ?? this.raw,
     );
   }
@@ -353,6 +368,7 @@ class TaskChecklistItemModel extends Equatable {
     done,
     dueDate,
     assigneeIds,
+    parentId,
     raw,
   ];
 }

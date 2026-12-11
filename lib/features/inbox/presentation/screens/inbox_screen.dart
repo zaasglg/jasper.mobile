@@ -1,3 +1,5 @@
+import '../../../chat/presentation/widgets/voice_message.dart';
+import '../widgets/inbox_voice_capture.dart';
 import '../widgets/inbox_attachment_picker.dart';
 import '../../../tasks/domain/repositories/task_details_repository.dart';
 import 'package:jospar/core/localization/app_translations.dart';
@@ -152,6 +154,7 @@ class _InboxScreenState extends State<InboxScreen> with WidgetsBindingObserver {
                 isSubmitting: state.isCreating || _submittingShare,
                 onChanged: (_) => setState(() {}),
                 onAdd: _addTask,
+                onVoice: () => showInboxVoiceCapture(context),
               ),
             ],
           ),
@@ -432,6 +435,7 @@ class InboxTaskRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final voice = task.voiceClips.firstOrNull;
     return Dismissible(
       key: ValueKey('inbox-swipe-${task.id}'),
       direction: isCompleting
@@ -456,8 +460,7 @@ class InboxTaskRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.smMd),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
+            children: [
               CompletionButton(
                 task: task,
                 isCompleting: isCompleting,
@@ -469,19 +472,30 @@ class InboxTaskRow extends StatelessWidget {
                   onTap: isCompleting
                       ? null
                       : () => showInboxTaskCard(context, task),
-                  child: Text(
-                    task.title,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.taskTitle(context)?.copyWith(
-                      color: task.completed
-                          ? AppColors.of(context).muted
-                          : AppColors.of(context).ink,
-                      decoration: task.completed
-                          ? TextDecoration.lineThrough
-                          : TextDecoration.none,
-                    ),
-                  ),
+                  child: voice != null
+                      ? VoiceMessagePlayer(
+                          key: ValueKey(voice.id),
+                          id: voice.id,
+                          source: voice.dataUrl,
+                          loadSource: () => context
+                              .read<InboxCubit>()
+                              .loadVoiceSource(task.id, voice.id),
+                          durationSeconds: voice.durationSeconds,
+                          compact: true,
+                        )
+                      : Text(
+                          task.title,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.taskTitle(context)?.copyWith(
+                            color: task.completed
+                                ? AppColors.of(context).muted
+                                : AppColors.of(context).ink,
+                            decoration: task.completed
+                                ? TextDecoration.lineThrough
+                                : TextDecoration.none,
+                          ),
+                        ),
                 ),
               ),
               InboxTaskMenu(task: task, busy: isCompleting),
@@ -572,6 +586,7 @@ class QuickTaskComposer extends StatelessWidget {
     required this.onAdd,
     this.onAttach,
     this.onFiles,
+    this.onVoice,
     this.fileCount = 0,
   });
 
@@ -580,7 +595,7 @@ class QuickTaskComposer extends StatelessWidget {
   final bool isSubmitting;
   final ValueChanged<String> onChanged;
   final Future<void> Function() onAdd;
-  final VoidCallback? onAttach, onFiles;
+  final VoidCallback? onAttach, onFiles, onVoice;
   final int fileCount;
 
   @override
@@ -666,6 +681,12 @@ class QuickTaskComposer extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onVoice != null)
+                IconButton(
+                  tooltip: tr(context, 'Голосовая заметка'),
+                  onPressed: isSubmitting ? null : onVoice,
+                  icon: const Icon(Icons.mic_none),
+                ),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 140),
                 child: IconButton.filled(

@@ -4,7 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/localization/app_translations.dart';
 import 'video_note_capture.dart';
 
-class VideoNoteButton extends StatelessWidget {
+class VideoNoteButton extends StatefulWidget {
   const VideoNoteButton({
     super.key,
     required this.buttonKey,
@@ -13,8 +13,10 @@ class VideoNoteButton extends StatelessWidget {
     required this.onTap,
     this.onHoldStart,
     this.onHoldEnd,
+    this.allowLock = false,
   });
 
+  final bool allowLock;
   final Key buttonKey;
   final ButtonStyle style;
   final bool enabled;
@@ -23,34 +25,58 @@ class VideoNoteButton extends StatelessWidget {
   final ValueChanged<VideoNoteHoldAction>? onHoldEnd;
 
   @override
+  State<VideoNoteButton> createState() => _VideoNoteButtonState();
+}
+
+class _VideoNoteButtonState extends State<VideoNoteButton> {
+  bool _holding = false;
+
+  void _finish(VideoNoteHoldAction action) {
+    if (!_holding) return;
+    _holding = false;
+    widget.onHoldEnd?.call(action);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final canHold = enabled && onHoldStart != null && onHoldEnd != null;
+    final canHold =
+        widget.enabled &&
+        widget.onHoldStart != null &&
+        widget.onHoldEnd != null;
     return Semantics(
       label: tr(context, 'Видеозаметка'),
       hint: canHold ? tr(context, 'Удерживайте для записи') : null,
       child: Listener(
-        onPointerCancel: canHold
-            ? (_) => onHoldEnd!(VideoNoteHoldAction.cancel)
-            : null,
+        onPointerCancel: (_) => _finish(VideoNoteHoldAction.cancel),
         child: GestureDetector(
-          onLongPressStart: canHold ? (_) => onHoldStart!() : null,
+          onLongPressStart: canHold
+              ? (_) {
+                  _holding = true;
+                  widget.onHoldStart!();
+                }
+              : null,
           onLongPressMoveUpdate: canHold
               ? (details) {
-                  if (details.offsetFromOrigin.dx <= -60) {
-                    onHoldEnd!(VideoNoteHoldAction.cancel);
+                  final offset = details.offsetFromOrigin;
+                  if (offset.dx <= -60 && offset.dx.abs() >= offset.dy.abs()) {
+                    _finish(VideoNoteHoldAction.cancel);
+                  } else if (widget.allowLock &&
+                      offset.dy <= -60 &&
+                      offset.dy.abs() > offset.dx.abs()) {
+                    _finish(VideoNoteHoldAction.lock);
                   }
                 }
               : null,
           onLongPressEnd: canHold
-              ? (_) => onHoldEnd!(VideoNoteHoldAction.release)
+              ? (_) => _finish(VideoNoteHoldAction.release)
               : null,
           onLongPressCancel: canHold
-              ? () => onHoldEnd!(VideoNoteHoldAction.cancel)
+              ? () => _finish(VideoNoteHoldAction.cancel)
               : null,
           child: IconButton(
-            key: buttonKey,
-            onPressed: enabled ? onTap : null,
-            style: style,
+            key: widget.buttonKey,
+            onPressed: widget.enabled ? widget.onTap : null,
+            style: widget.style,
             icon: const Icon(LucideIcons.camera, size: 20),
           ),
         ),

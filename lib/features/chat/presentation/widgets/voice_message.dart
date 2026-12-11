@@ -78,11 +78,15 @@ class VoiceMessagePlayer extends StatefulWidget {
     required this.source,
     this.durationSeconds,
     this.playerFactory,
+    this.compact = false,
+    this.loadSource,
   });
 
   final String id;
   final String? source;
   final int? durationSeconds;
+  final bool compact;
+  final Future<String> Function()? loadSource;
   final VoicePlayback Function()? playerFactory;
 
   @override
@@ -143,7 +147,10 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     try {
       if (_player == null) {
         setState(() => _loading = true);
-        final source = widget.source!;
+        final source = widget.source?.isNotEmpty == true
+            ? widget.source!
+            : await widget.loadSource!();
+        if (!mounted || generation != _generation) return;
         final remote = Uri.tryParse(source);
         if (remote?.scheme == 'https' && remote!.host.isNotEmpty) {
           final player = widget.playerFactory?.call() ?? DeviceVoicePlayback();
@@ -152,7 +159,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
           if (!mounted || generation != _generation) return;
           setState(() => _loading = false);
         } else {
-          final data = UriData.parse(widget.source!);
+          final data = UriData.parse(source);
           final extension = data.mimeType.contains('webm')
               ? 'webm'
               : data.mimeType.contains('ogg')
@@ -209,103 +216,151 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   @override
   Widget build(BuildContext context) {
     final playable =
+        widget.loadSource != null ||
         widget.source?.startsWith('data:audio/') == true ||
         (Uri.tryParse(widget.source ?? '')?.scheme == 'https');
-    return SizedBox(
-      width: 250,
-      child: StreamBuilder<PlayerState>(
-        stream: _player?.playerStateStream,
-        builder: (context, state) {
-          final playing =
-              state.data?.playing == true &&
-              state.data?.processingState != ProcessingState.completed;
-          return Row(
-            children: [
-              IconButton.filled(
-                key: Key('voice-play-${widget.id}'),
-                tooltip: playing
-                    ? tr(context, 'Пауза')
-                    : tr(context, 'Воспроизвести'),
-                onPressed: playable && !_loading ? _toggle : null,
-                style: IconButton.styleFrom(backgroundColor: AppColors.accent),
-                icon: _loading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : Icon(
-                        playing ? LucideIcons.pause : LucideIcons.play,
-                        color: Colors.white,
-                        size: AppIconSizes.standard,
-                      ),
+    final compact = widget.compact;
+    final colors = AppColors.of(context);
+    final accent = compact ? colors.accent : AppColors.accent;
+    final onAccent = compact ? colors.onAccent : AppColors.onAccent;
+    final inactiveWave = accent.withValues(
+      alpha: compact && colors.dark ? .62 : .22,
+    );
+    final player = StreamBuilder<PlayerState>(
+      stream: _player?.playerStateStream,
+      builder: (context, state) {
+        final playing =
+            state.data?.playing == true &&
+            state.data?.processingState != ProcessingState.completed;
+        return Row(
+          children: [
+            IconButton.filled(
+              key: Key('voice-play-${widget.id}'),
+              tooltip: playing
+                  ? tr(context, 'Пауза')
+                  : tr(context, 'Воспроизвести'),
+              onPressed: playable && !_loading ? _toggle : null,
+              style: IconButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: onAccent,
+                minimumSize: compact ? const Size.square(34) : null,
+                padding: compact ? EdgeInsets.zero : null,
               ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: StreamBuilder<Duration>(
-                  stream: _player?.positionStream,
-                  builder: (context, position) {
-                    final duration =
-                        _player?.duration ??
-                        Duration(seconds: widget.durationSeconds ?? 0);
-                    final current = position.data ?? Duration.zero;
-                    final max = duration.inMilliseconds.toDouble();
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 28,
-                            trackShape: const _VoiceWaveformTrack(),
-                            inactiveTrackColor: AppColors.accent.withValues(
-                              alpha: 0.22,
-                            ),
-                            disabledInactiveTrackColor: AppColors.accent
-                                .withValues(alpha: 0.22),
-                            disabledActiveTrackColor: AppColors.accent,
-                            thumbShape: const RoundSliderThumbShape(
+              icon: _loading
+                  ? SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                        color: onAccent,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : Icon(
+                      playing ? LucideIcons.pause : LucideIcons.play,
+                      color: onAccent,
+                      size: compact ? 16 : AppIconSizes.standard,
+                    ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: StreamBuilder<Duration>(
+                stream: _player?.positionStream,
+                builder: (context, position) {
+                  final duration =
+                      _player?.duration ??
+                      Duration(seconds: widget.durationSeconds ?? 0);
+                  final current = position.data ?? Duration.zero;
+                  final max = duration.inMilliseconds.toDouble();
+                  final waveform = SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: compact ? 24 : 28,
+                      trackShape: const _VoiceWaveformTrack(),
+                      inactiveTrackColor: inactiveWave,
+                      disabledInactiveTrackColor: inactiveWave,
+                      disabledActiveTrackColor: accent,
+                      thumbShape: compact
+                          ? SliderComponentShape.noThumb
+                          : const RoundSliderThumbShape(
                               enabledThumbRadius: 4,
                               disabledThumbRadius: 4,
                             ),
-                            overlayShape: SliderComponentShape.noOverlay,
-                          ),
-                          child: Slider(
-                            value: current.inMilliseconds.toDouble().clamp(
-                              0,
-                              max > 0 ? max : 1,
+                      overlayShape: SliderComponentShape.noOverlay,
+                    ),
+                    child: Slider(
+                      value: current.inMilliseconds.toDouble().clamp(
+                        0,
+                        max > 0 ? max : 1,
+                      ),
+                      max: max > 0 ? max : 1,
+                      semanticFormatterCallback: (value) =>
+                          _time(Duration(milliseconds: value.round())),
+                      onChanged: _player == null
+                          ? null
+                          : (value) => _player?.seek(
+                              Duration(milliseconds: value.round()),
                             ),
-                            max: max > 0 ? max : 1,
-                            activeColor: AppColors.accent,
-                            onChanged: _player == null
-                                ? null
-                                : (value) => _player?.seek(
-                                    Duration(milliseconds: value.round()),
-                                  ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: Text(
-                            playable
-                                ? '${_time(current)} / ${_time(duration)}'
-                                : tr(context, 'Запись недоступна'),
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.of(context).muted,
+                      activeColor: accent,
+                    ),
+                  );
+                  Widget timeLabel({required bool showPosition}) => Text(
+                    playable
+                        ? showPosition
+                              ? '${_time(current)} / ${_time(duration)}'
+                              : _time(duration)
+                        : tr(context, 'Запись недоступна'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: compact && colors.dark ? colors.ink : colors.muted,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  );
+                  if (compact) {
+                    return LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        children: [
+                          Expanded(child: waveform),
+                          const SizedBox(width: 4),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth * .48,
+                            ),
+                            child: timeLabel(
+                              showPosition: constraints.maxWidth >= 195,
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     );
-                  },
-                ),
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      waveform,
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: timeLabel(showPosition: true),
+                      ),
+                    ],
+                  );
+                },
               ),
-            ],
-          );
-        },
+            ),
+          ],
+        );
+      },
+    );
+    if (!compact) return SizedBox(width: 250, child: player);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          accent.withValues(alpha: colors.dark ? .07 : .03),
+          colors.canvas,
+        ),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 3, end: 8),
+        child: player,
       ),
     );
   }

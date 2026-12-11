@@ -13,6 +13,7 @@ import 'package:jospar/features/projects/domain/entities/task_assignee_model.dar
 import 'package:jospar/features/projects/domain/entities/task_epic_model.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_ios_widgets/liquid_glass_ios_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -791,22 +792,6 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tester.tap(find.byTooltip('Действия чек-листа'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Переименовать'));
-      await tester.pumpAndSettle();
-      final nameField = find.byKey(const Key('checklist-name-input'));
-      final saveName = find.byKey(const Key('checklist-name-save'));
-      expect(find.byType(BottomSheet), findsOneWidget);
-      await tester.enterText(nameField, ' ');
-      await tester.tap(saveName);
-      await tester.pumpAndSettle();
-      expect(find.text('Введите название'), findsOneWidget);
-      await tester.enterText(nameField, 'Проверка релиза');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      expect(cubit.state.detail.checklists.single.name, 'Проверка релиза');
-
       await selectAction('Участники');
       expect(find.byKey(const Key('checklist-item-text')), findsNothing);
       expect(find.text('Срок'), findsNothing);
@@ -857,23 +842,107 @@ void main() {
       await tester.pumpAndSettle();
       expect(cubit.state.detail.checklists.single.items, isEmpty);
 
-      await tester.tap(find.byKey(const ValueKey('add-item-checklist-1')));
+      await tester.tap(find.text('Добавить элемент'));
       await tester.pumpAndSettle();
-      final addField = find.byKey(const Key('checklist-add-input'));
-      await tester.tap(find.byKey(const Key('checklist-add-save')));
-      await tester.pumpAndSettle();
-      expect(find.text('Введите текст пункта'), findsOneWidget);
-      await tester.enterText(addField, 'Новый пункт проверки');
+      await tester.enterText(find.byType(TextField), 'Новый элемент проверки');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
       expect(
         cubit.state.detail.checklists.single.items.single.text,
-        'Новый пункт проверки',
+        'Новый элемент проверки',
       );
+      // The input stays open and focused for the next element.
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('elements nest one level and a parent takes its children', (
+    tester,
+  ) async {
+    final cubit = TaskDetailsCubit(_DetailsRepository(), _ProfileRepository());
+    addTearDown(cubit.close);
+    await cubit.load('task-1');
+    await tester.pumpWidget(
+      TaskTestApp(
+        home: Scaffold(
+          body: BlocProvider.value(
+            value: cubit,
+            child: BlocBuilder<TaskDetailsCubit, TaskDetailsState>(
+              builder: (_, state) => SingleChildScrollView(
+                child: TaskChecklistsEditor(
+                  checklists: state.detail.checklists,
+                  enabled: !state.isSaving,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Добавить вложенный элемент'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Дочерний');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    final child = cubit.state.detail.checklists.single.items.last;
+    expect(child.text, 'Дочерний');
+    expect(child.parentId, 'item-1');
+    expect(find.byType(TextField), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isTrue);
+    // Only the parent offers nesting.
+    expect(find.byTooltip('Добавить вложенный элемент'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Свернуть вложенные'));
+    await tester.pumpAndSettle();
+    expect(find.text('Дочерний'), findsNothing);
+    await tester.tap(find.byTooltip('Развернуть вложенные'));
+    await tester.pumpAndSettle();
+    expect(find.text('Дочерний'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Действия пункта').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Удалить'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Вложенные элементы тоже будут удалены.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Удалить'));
+    await tester.pumpAndSettle();
+    expect(cubit.state.detail.checklists.single.items, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('the first element creates a checklist and failures roll back', () async {
+    final repository = _ChecklistRepository();
+    final cubit = TaskDetailsCubit(repository, _ProfileRepository());
+    addTearDown(cubit.close);
+    await cubit.load('task-1');
+    await cubit.deleteChecklist('checklist-1');
+
+    expect(await cubit.addChecklistItem('Первый'), isTrue);
+    final list = cubit.state.detail.checklists.single;
+    expect(list.name, 'Чек-лист');
+    expect(list.items.single.text, 'Первый');
+
+    expect(
+      await cubit.addChecklistItem(
+        'Без родителя',
+        listId: list.id,
+        parentId: 'gone',
+      ),
+      isFalse,
+    );
+
+    final before = cubit.state.detail;
+    repository.fail = true;
+    expect(await cubit.addChecklistItem('Второй'), isFalse);
+    expect(cubit.state.detail, before);
+  });
 
   test(
     'checklist changes preserve other detail and roll back failed saves',
@@ -954,6 +1023,7 @@ void main() {
     await cubit.load('task-1');
     await tester.pumpWidget(
       TaskTestApp(
+        theme: AppTheme.dark,
         home: BlocProvider.value(
           value: cubit,
           child: const TaskDetailsScreen(taskId: 'task-1'),
@@ -977,10 +1047,33 @@ void main() {
     expect(cubit.state.task!.estimate, 2);
     await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pumpAndSettle();
+    final hours = find.byKey(const Key('task-timing-hours'));
+    await tester.enterText(hours, '1');
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    final hoursField = find.descendant(
+      of: hours,
+      matching: find.byType(TextField),
+    );
+    final field = tester.widget<TextField>(hoursField);
+    expect(field.controller!.text, isEmpty);
+    final fieldContext = tester.element(hoursField);
+    expect(
+      field.decoration!
+          .applyDefaults(Theme.of(fieldContext).inputDecorationTheme)
+          .fillColor,
+      AppColors.of(fieldContext).subtleSurface,
+    );
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 ч 30 м'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Убрать тайминг'));
     await tester.pumpAndSettle();
     expect(find.text('0 ч'), findsNWidgets(2));
     expect(cubit.state.task!.estimate, 0);
+    expect(tester.testTextInput.isVisible, isFalse);
     expect(tester.takeException(), isNull);
   });
 

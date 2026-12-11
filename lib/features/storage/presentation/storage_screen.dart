@@ -4,6 +4,10 @@ import '../../chat/presentation/widgets/forward_message_sheet.dart';
 import '../../tasks/presentation/cubit/task_creation_cubit.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../core/widgets/app_back_button.dart';
+import '../../../core/widgets/app_composer_surface.dart';
+import '../../../core/widgets/app_floating_action_button_location.dart';
+import '../../../core/widgets/app_preference_segments.dart';
+import '../../../core/widgets/app_settings_group.dart';
 import '../../../core/widgets/app_snack_bar.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
@@ -13,6 +17,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/di/service_locator.dart';
@@ -235,10 +240,43 @@ class _StorageBodyState extends State<_StorageBody> {
     int Function(StorageCategory) count,
   ) {
     final colors = AppColors.of(context);
+    if (!_isProject) {
+      final options = {
+        for (final category in categories)
+          category: tr(context, labels[category]!),
+      };
+      final labelWidth = TextPainter(
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      );
+      var minimumWidth = 6.0;
+      for (final label in options.values) {
+        labelWidth.text = TextSpan(
+          text: label,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        );
+        labelWidth.layout();
+        minimumWidth += labelWidth.width.ceil() + 24;
+      }
+      labelWidth.dispose();
+      return LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          key: const Key('chat-storage-tabs'),
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: minimumWidth.clamp(constraints.maxWidth, double.infinity),
+            child: AppPreferenceSegments<StorageCategory>(
+              options: options,
+              value: _category,
+              onChanged: _selectCategory,
+            ),
+          ),
+        ),
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (_isProject &&
-            defaultTargetPlatform == TargetPlatform.iOS &&
+        if (defaultTargetPlatform == TargetPlatform.iOS &&
             !MediaQuery.highContrastOf(context) &&
             MediaQuery.textScalerOf(context).scale(13) <= 16 &&
             constraints.maxWidth >= 340) {
@@ -256,17 +294,9 @@ class _StorageBodyState extends State<_StorageBody> {
           scrollDirection: Axis.horizontal,
           child: CupertinoSlidingSegmentedControl<StorageCategory>(
             groupValue: _category,
-            backgroundColor: _isProject
-                ? colors.subtleSurface
-                : _dark
-                ? const Color(0xFF2C2C2E)
-                : const Color(0xFFF1F3F7),
-            thumbColor: _isProject
-                ? colors.canvas
-                : _dark
-                ? const Color(0xFF636366)
-                : Theme.of(context).colorScheme.surface,
-            padding: EdgeInsets.all(_isProject ? 3 : 4),
+            backgroundColor: colors.subtleSurface,
+            thumbColor: colors.canvas,
+            padding: const EdgeInsets.all(3),
             onValueChanged: _selectCategory,
             children: {
               for (final category in categories)
@@ -508,11 +538,15 @@ class _StorageBodyState extends State<_StorageBody> {
   Future<void> _filter(StorageState state) async {
     final people = {
       for (final item in state.items.where((e) => e.authorId.isNotEmpty))
-        item.authorId: item.authorName.isEmpty ? 'Участник' : item.authorName,
+        item.authorId: item.authorName.isEmpty
+            ? tr(context, 'Участник')
+            : item.authorName,
     };
     final selected = await showAppActionMenu<String>(
       context,
-      title: 'Автор',
+      title: tr(context, 'Автор'),
+      grouped: !_isProject,
+      closeInHeader: !_isProject,
       groups: [
         [
           AppMenuAction(
@@ -534,6 +568,93 @@ class _StorageBodyState extends State<_StorageBody> {
     if (mounted && selected != null) {
       setState(() => _author = selected.isEmpty ? null : selected);
     }
+  }
+
+  double get _listBottomPadding => _isProject ? 24 : 88;
+
+  Future<void> _refresh() {
+    return _category == StorageCategory.summaries
+        ? cubit.loadSummaries()
+        : cubit.load();
+  }
+
+  Widget _emptyFiles(Widget child) => CustomScrollView(
+    physics: const AlwaysScrollableScrollPhysics(),
+    slivers: [
+      SliverFillRemaining(hasScrollBody: false, child: Center(child: child)),
+    ],
+  );
+
+  Widget _storageToolbar(StorageState state) {
+    final colors = AppColors.of(context);
+    final border = _isProject
+        ? _searchBorder
+        : _searchBorder.copyWith(borderRadius: BorderRadius.circular(24));
+    final search = TextField(
+      textInputAction: TextInputAction.search,
+      style: const TextStyle(fontSize: 13),
+      decoration: InputDecoration(
+        hintText: tr(context, 'Поиск файлов'),
+        hintStyle: TextStyle(color: colors.muted, fontSize: 13),
+        isDense: true,
+        filled: _isProject,
+        fillColor: _dark
+            ? Theme.of(context).colorScheme.surfaceContainerHighest
+            : const Color(0xFFF5F5F8),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 12,
+        ),
+        prefixIcon: Icon(LucideIcons.search, size: 17, color: colors.muted),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 40,
+          minHeight: 48,
+        ),
+        border: border,
+        enabledBorder: border,
+        focusedBorder: border.copyWith(
+          borderSide: const BorderSide(color: AppColors.accent),
+        ),
+      ),
+      onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
+    );
+    final filter = IconButton(
+      style: IconButton.styleFrom(
+        backgroundColor: _author != null
+            ? colors.accent.withValues(alpha: 0.14)
+            : Colors.transparent,
+        foregroundColor: _author == null ? colors.ink : colors.accent,
+      ),
+      tooltip: tr(context, 'Фильтр по автору'),
+      onPressed: () => _filter(state),
+      icon: const Icon(LucideIcons.users, size: 19),
+    );
+    final view = IconButton(
+      tooltip: tr(context, _grid ? 'Списком' : 'Плиткой'),
+      onPressed: () => setState(() => _grid = !_grid),
+      icon: Icon(_grid ? LucideIcons.list : LucideIcons.layoutGrid, size: 19),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: _isProject ? search : AppComposerSurface(child: search),
+        ),
+        const SizedBox(width: 8),
+        if (_isProject) ...[
+          filter,
+          view,
+        ] else
+          AppComposerSurface(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox.square(dimension: 48, child: view),
+                SizedBox.square(dimension: 48, child: filter),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   @override
@@ -588,45 +709,89 @@ class _StorageBodyState extends State<_StorageBody> {
         final key = storageMonth(item.date);
         (groups[key] ??= []).add(item);
       }
+      final colors = AppColors.of(context);
+      final back = AppBackButton(
+        tooltip: tr(context, 'Назад'),
+        onPressed: _selecting ? _clearSelection : context.pop,
+      );
+      final title = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _selecting
+                ? tr(context, 'Выбрано: {p0}', {'p0': selectedItems.length})
+                : tr(context, 'Кладовка'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+          Text(
+            widget.scope.title,
+            style: TextStyle(fontSize: 11, color: colors.muted),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      );
       return Scaffold(
-        backgroundColor: _dark
+        backgroundColor: !_isProject
+            ? AppSettingsGroup.pageColor(context)
+            : _dark
             ? Theme.of(context).colorScheme.surface
             : AppColors.of(context).quietSurface,
+        floatingActionButtonLocation: AppFloatingActionButtonLocation(context),
+        floatingActionButton: _isProject
+            ? null
+            : AppComposerSurface(
+                circular: true,
+                child: SizedBox.square(
+                  dimension: 56,
+                  child: IconButton(
+                    tooltip: tr(context, 'Добавить файл'),
+                    color: colors.ink,
+                    onPressed: state.busy ? null : _upload,
+                    icon: const Icon(LucideIcons.plus, size: 26),
+                  ),
+                ),
+              ),
         appBar: AppBar(
           toolbarHeight:
               56 +
               (MediaQuery.textScalerOf(context).scale(18) - 18).clamp(0, 36) *
                   1.8,
-          backgroundColor: _dark
+          backgroundColor: !_isProject
+              ? AppSettingsGroup.pageColor(context)
+              : _dark
               ? Theme.of(context).colorScheme.surface
               : Colors.white,
           surfaceTintColor: Colors.transparent,
           scrolledUnderElevation: 0,
           centerTitle: false,
           titleSpacing: 0,
-          leading: AppBackButton(
-            onPressed: _selecting ? _clearSelection : context.pop,
-          ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _selecting
-                    ? tr(context, 'Выбрано: {p0}', {'p0': selectedItems.length})
-                    : tr(context, 'Кладовка'),
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-              Text(
-                widget.scope.title,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppColors.of(context).muted,
+          leadingWidth: _isProject ? 56 : 64,
+          systemOverlayStyle: _dark
+              ? SystemUiOverlayStyle.light
+              : SystemUiOverlayStyle.dark,
+          leading: _isProject
+              ? back
+              : Center(
+                  child: AppComposerSurface(
+                    circular: true,
+                    child: SizedBox.square(dimension: 48, child: back),
+                  ),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
+          title: _isProject
+              ? title
+              : AppComposerSurface(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    child: title,
+                  ),
+                ),
           actions: [
             if (_isProject)
               IconButton(
@@ -646,32 +811,7 @@ class _StorageBodyState extends State<_StorageBody> {
                   _selecting ? LucideIcons.ellipsis : LucideIcons.listChecks,
                 ),
               ),
-            if (!_isProject)
-              IconButton(
-                tooltip: tr(context, 'Обновить'),
-                onPressed: state.loading
-                    ? null
-                    : () {
-                        cubit.load();
-                        if (_category == StorageCategory.summaries) {
-                          cubit.loadSummaries();
-                        }
-                      },
-                icon: const Icon(LucideIcons.refreshCw, size: 16),
-              ),
-            if (widget.scope.source == StorageSource.chat)
-              IconButton(
-                tooltip: tr(context, 'Добавить файл'),
-                onPressed: state.busy ? null : _upload,
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: const Icon(LucideIcons.plus, size: 20),
-              ),
+            if (!_isProject) const SizedBox(width: 16),
           ],
         ),
         body: SafeArea(
@@ -679,80 +819,7 @@ class _StorageBodyState extends State<_StorageBody> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        style: const TextStyle(fontSize: 13),
-                        decoration: InputDecoration(
-                          hintText: tr(context, 'Поиск файлов'),
-                          hintStyle: TextStyle(
-                            color: AppColors.of(context).muted,
-                            fontSize: 13,
-                          ),
-                          isDense: true,
-                          filled: true,
-                          fillColor: _dark
-                              ? Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainerHighest
-                              : const Color(0xFFF5F5F8),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          prefixIcon: Icon(
-                            LucideIcons.search,
-                            size: 16,
-                            color: AppColors.of(context).muted,
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 38,
-                            minHeight: 42,
-                          ),
-                          border: _searchBorder,
-                          enabledBorder: _searchBorder,
-                          focusedBorder: _searchBorder.copyWith(
-                            borderSide: const BorderSide(
-                              color: AppColors.accent,
-                              width: 1,
-                            ),
-                          ),
-                        ),
-                        onChanged: (value) =>
-                            setState(() => _query = value.trim().toLowerCase()),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      style: IconButton.styleFrom(
-                        backgroundColor: _author != null
-                            ? AppColors.accent.withValues(alpha: .09)
-                            : Colors.transparent,
-                        foregroundColor: AppColors.of(context).muted,
-                      ),
-                      tooltip: tr(context, 'Фильтр по автору'),
-                      onPressed: () => _filter(state),
-                      icon: Icon(
-                        LucideIcons.users,
-                        size: 18,
-                        color: _author != null
-                            ? Theme.of(context).colorScheme.primary
-                            : null,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: _grid
-                          ? tr(context, 'Списком')
-                          : tr(context, 'Плиткой'),
-                      onPressed: () => setState(() => _grid = !_grid),
-                      icon: Icon(
-                        _grid ? LucideIcons.list : LucideIcons.layoutGrid,
-                        size: 16,
-                      ),
-                    ),
-                  ],
-                ),
+                child: _storageToolbar(state),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -778,22 +845,24 @@ class _StorageBodyState extends State<_StorageBody> {
                   child: Text(state.progress),
                 ),
               Expanded(
-                child: _category == StorageCategory.summaries
-                    ? _summaries(state)
-                    : state.items.isEmpty && state.loading
-                    ? Center(child: Text(tr(context, 'Собираем файлы…')))
-                    : state.items.isEmpty && state.error != null
-                    ? Center(
-                        child: TextButton(
-                          onPressed: cubit.load,
-                          child: Text(tr(context, 'Повторить загрузку')),
-                        ),
-                      )
-                    : items.isEmpty
-                    ? Center(child: Text(tr(context, 'Здесь пока нет файлов')))
-                    : RefreshIndicator(
-                        onRefresh: cubit.load,
-                        child: CustomScrollView(
+                child: RefreshIndicator(
+                  key: const Key('storage-pull-to-refresh'),
+                  onRefresh: _refresh,
+                  child: _category == StorageCategory.summaries
+                      ? _summaries(state)
+                      : state.items.isEmpty && state.loading
+                      ? _emptyFiles(Text(tr(context, 'Собираем файлы…')))
+                      : state.items.isEmpty && state.error != null
+                      ? _emptyFiles(
+                          TextButton(
+                            onPressed: cubit.load,
+                            child: Text(tr(context, 'Повторить загрузку')),
+                          ),
+                        )
+                      : items.isEmpty
+                      ? _emptyFiles(Text(tr(context, 'Здесь пока нет файлов')))
+                      : CustomScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
                           slivers: [
                             for (final group in groups.entries) ...[
                               SliverPadding(
@@ -842,8 +911,8 @@ class _StorageBodyState extends State<_StorageBody> {
                                 )
                               else
                                 SliverPadding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: _isProject ? 16 : 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
                                   ),
                                   sliver: SliverList.builder(
                                     itemCount: group.value.length,
@@ -856,12 +925,12 @@ class _StorageBodyState extends State<_StorageBody> {
                                   ),
                                 ),
                             ],
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 24),
+                            SliverToBoxAdapter(
+                              child: SizedBox(height: _listBottomPadding),
                             ),
                           ],
                         ),
-                      ),
+                ),
               ),
             ],
           ),
@@ -870,7 +939,8 @@ class _StorageBodyState extends State<_StorageBody> {
     },
   );
   Widget _summaries(StorageState state) => ListView(
-    padding: const EdgeInsets.all(16),
+    physics: const AlwaysScrollableScrollPhysics(),
+    padding: EdgeInsets.fromLTRB(16, 16, 16, _listBottomPadding),
     children: [
       if (state.loadingSummaries) const LinearProgressIndicator(minHeight: 2),
       if (state.summaries.isEmpty &&
@@ -888,18 +958,19 @@ class _StorageBodyState extends State<_StorageBody> {
           child: Center(child: Text(tr(context, 'Резюме встреч пока нет'))),
         ),
       for (final item in state.summaries)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(LucideIcons.fileText, size: 16),
-          title: Text(
-            item.number.isEmpty ? tr(context, 'Резюме встречи') : item.number,
+        _chatStorageCard(
+          ListTile(
+            leading: _chatStorageIcon(LucideIcons.fileText),
+            title: Text(
+              item.number.isEmpty ? tr(context, 'Резюме встречи') : item.number,
+            ),
+            subtitle: Text(
+              '${'${item.date.day} ${storageMonth(item.date.toLocal())}'} · ${item.authorName}',
+            ),
+            trailing: const Icon(LucideIcons.chevronRight, size: 16),
+            onTap: () =>
+                context.push('/storage-summary', extra: (widget.scope, item)),
           ),
-          subtitle: Text(
-            '${'${item.date.day} ${storageMonth(item.date.toLocal())}'} · ${item.authorName}',
-          ),
-          trailing: const Icon(LucideIcons.chevronRight, size: 16),
-          onTap: () =>
-              context.push('/storage-summary', extra: (widget.scope, item)),
         ),
       if (state.summaries.length < state.summaryTotal)
         TextButton(
@@ -910,6 +981,32 @@ class _StorageBodyState extends State<_StorageBody> {
         ),
     ],
   );
+  Widget _chatStorageCard(Widget child) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: AppComposerSurface(
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(24),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    ),
+  );
+
+  Widget _chatStorageIcon(IconData icon) {
+    final colors = AppColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: SizedBox.square(
+        dimension: 40,
+        child: Icon(icon, size: 18, color: colors.accent),
+      ),
+    );
+  }
+
   Widget _tile(
     StorageItem item,
     StorageState state, {
@@ -926,12 +1023,14 @@ class _StorageBodyState extends State<_StorageBody> {
     final colors = AppColors.of(context);
     final selected = _selected.contains(item.id);
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(_isProject ? 14 : 24),
       side: BorderSide(
         color: selected
             ? colors.accent
             : (_dark
                   ? colors.border
+                  : !_isProject
+                  ? colors.border.withValues(alpha: 0.72)
                   : Color.alphaBlend(
                       colors.ink.withValues(alpha: .20),
                       colors.canvas,
@@ -994,7 +1093,9 @@ class _StorageBodyState extends State<_StorageBody> {
         selectedColor: _isProject ? colors.ink : null,
         selected: selected,
         onLongPress: _isProject && !state.busy ? startSelection : null,
-        leading: Icon(icon, size: 20, color: _isProject ? colors.accent : null),
+        leading: _isProject
+            ? Icon(icon, size: 20, color: colors.accent)
+            : _chatStorageIcon(icon),
         title: Text(
           item.name,
           maxLines: 2,
@@ -1025,7 +1126,7 @@ class _StorageBodyState extends State<_StorageBody> {
               ),
         onTap: state.busy ? null : tap,
       );
-      if (!_isProject) return row;
+      if (!_isProject) return _chatStorageCard(row);
       return Padding(
         padding: const EdgeInsets.only(bottom: 4),
         child: Material(type: MaterialType.transparency, child: row),
@@ -1060,8 +1161,10 @@ class _StorageBodyState extends State<_StorageBody> {
         );
       }
     }
-    return Material(
-      color: _dark
+    final card = Material(
+      color: !_isProject
+          ? Colors.transparent
+          : _dark
           ? Theme.of(context).colorScheme.surfaceContainerLow
           : Colors.white,
       shape: shape,
@@ -1096,8 +1199,8 @@ class _StorageBodyState extends State<_StorageBody> {
                                       ? Colors.white.withValues(alpha: .1)
                                       : Colors.black.withValues(alpha: .1),
                                 ),
-                                borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(13),
+                                borderRadius: BorderRadius.vertical(
+                                  top: Radius.circular(_isProject ? 13 : 23),
                                 ),
                               ),
                             ),
@@ -1151,6 +1254,7 @@ class _StorageBodyState extends State<_StorageBody> {
         ),
       ),
     );
+    return _isProject ? card : AppComposerSurface(child: card);
   }
 }
 

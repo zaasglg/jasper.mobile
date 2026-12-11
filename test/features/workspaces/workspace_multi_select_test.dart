@@ -36,7 +36,7 @@ class _Repository implements WorkspaceRepository {
 
 void main() {
   testWidgets(
-    'menu stays open, all checks every row and individual toggle removes a check',
+    'all toggles between every workspace and the first, keeping the menu open',
     (tester) async {
       GoogleFonts.config.allowRuntimeFetching = false;
       FlutterSecureStorage.setMockInitialValues({});
@@ -77,6 +77,28 @@ void main() {
       await tester.pumpAndSettle();
       expect((cubit.state as WorkspaceLoaded).effectiveSelectedIds, {'b', 'c'});
       expect(find.byIcon(LucideIcons.check), findsNWidgets(2));
+      await tester.tap(find.text('Первый'));
+      await tester.pumpAndSettle();
+      expect((cubit.state as WorkspaceLoaded).selected?.id, 'b');
+      expect(find.byIcon(LucideIcons.check), findsNWidgets(4));
+
+      await tester.tap(find.byKey(const Key('workspace-select-all')));
+      await tester.pumpAndSettle();
+      final reset = cubit.state as WorkspaceLoaded;
+      expect(reset.effectiveSelectedIds, {'a'});
+      expect(reset.selected?.id, 'a');
+      expect(reset.allSelected, isFalse);
+      expect(find.byIcon(LucideIcons.check), findsOneWidget);
+      const storage = WorkspaceSelectionStorage(FlutterSecureStorage());
+      expect(await storage.read(), 'a');
+      expect(await storage.readScope(), ['a']);
+
+      await tester.tap(find.byKey(const Key('workspace-select-all')));
+      await tester.pumpAndSettle();
+      expect((cubit.state as WorkspaceLoaded).allSelected, isTrue);
+      await tester.tap(find.byKey(const Key('workspace-select-all')));
+      await tester.pumpAndSettle();
+      expect((cubit.state as WorkspaceLoaded).effectiveSelectedIds, {'a'});
       expect(tester.takeException(), isNull);
     },
   );

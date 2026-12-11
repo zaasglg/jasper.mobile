@@ -8,10 +8,12 @@ class AppSettingsGroup extends StatelessWidget {
     required this.children,
     this.dividerInset = 16,
     this.radius = 10,
+    this.color,
   });
   final List<Widget> children;
   final double dividerInset;
   final double radius;
+  final Color? color;
 
   static Color pageColor(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
@@ -24,7 +26,7 @@ class AppSettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: surfaceColor(context),
+    color: color ?? surfaceColor(context),
     borderRadius: BorderRadius.circular(radius),
     clipBehavior: Clip.antiAlias,
     child: Column(

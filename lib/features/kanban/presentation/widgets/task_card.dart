@@ -1,3 +1,5 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../cubit/kanban_cubit.dart';
 import 'package:flutter/foundation.dart';
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/widgets/task_completion_indicator.dart';
@@ -33,6 +35,8 @@ enum TaskCardAction {
   edit('Редактировать', LucideIcons.pencil),
   epics('Эпики', LucideIcons.layers3),
   labels('Метки', LucideIcons.tag),
+  resources('Ресурсы', LucideIcons.chartNoAxesCombined),
+  files('Файлы', LucideIcons.paperclip),
   duplicate('Дублировать', LucideIcons.copy),
   move('Переместить', LucideIcons.arrowRight),
   pin('Закрепить в колонке', LucideIcons.pin),
@@ -49,6 +53,99 @@ enum TaskCardAction {
   const TaskCardAction(this.label, this.icon);
   final String label;
   final IconData icon;
+}
+
+List<List<AppMenuAction<TaskCardAction>>> taskCardActionGroups(
+  ProjectTaskModel task, {
+  required bool? subscribed,
+  required bool hasBoardActions,
+  required bool canMove,
+  bool details = false,
+}) => [
+  for (final group in [
+    [
+      TaskCardAction.edit,
+      TaskCardAction.move,
+      TaskCardAction.dates,
+      TaskCardAction.labels,
+      TaskCardAction.epics,
+      if (details) ...[TaskCardAction.resources, TaskCardAction.files],
+    ],
+    [
+      TaskCardAction.pin,
+      if (subscribed == true) TaskCardAction.unsubscribe,
+      if (subscribed == false) TaskCardAction.subscription,
+      TaskCardAction.schedule,
+    ],
+    [
+      TaskCardAction.cover,
+      TaskCardAction.duplicate,
+      TaskCardAction.translate,
+      TaskCardAction.share,
+      TaskCardAction.copyLink,
+    ],
+    [TaskCardAction.archive, TaskCardAction.delete],
+  ])
+    [
+      for (final action in group)
+        if ((!task.archived || action != TaskCardAction.pin) &&
+            (hasBoardActions ||
+                {
+                  TaskCardAction.edit,
+                  TaskCardAction.schedule,
+                  TaskCardAction.share,
+                  TaskCardAction.copyLink,
+                }.contains(action)))
+          AppMenuAction(
+            value: action,
+            label: action == TaskCardAction.pin && task.isPinnedInKanban
+                ? 'Открепить'
+                : action.label,
+            icon: action.icon,
+            enabled: switch (action) {
+              TaskCardAction.move => !task.archived && canMove,
+              _ => true,
+            },
+            destructive: action == TaskCardAction.delete,
+            muted: action == TaskCardAction.archive,
+            opensSubmenu: {
+              TaskCardAction.epics,
+              TaskCardAction.labels,
+              TaskCardAction.move,
+              TaskCardAction.dates,
+              TaskCardAction.translate,
+            }.contains(action),
+          ),
+    ],
+];
+
+Future<void> copyTaskLink(BuildContext context, ProjectTaskModel task) async {
+  final link = Uri.https('jospar.me', '/tasks', {
+    'project': task.projectId,
+    'taskId': task.id,
+  }).toString();
+  try {
+    await Clipboard.setData(ClipboardData(text: link));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        appSnackBar(
+          context: context,
+          tone: AppSnackBarTone.success,
+          content: Text(tr(context, 'Ссылка скопирована')),
+        ),
+      );
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        appSnackBar(
+          context: context,
+          tone: AppSnackBarTone.error,
+          content: Text(tr(context, 'Не удалось скопировать ссылку.')),
+        ),
+      );
+    }
+  }
 }
 
 class TaskCard extends StatelessWidget {
@@ -79,6 +176,14 @@ class TaskCard extends StatelessWidget {
   final bool isUpdating;
   final CardViewSettings cardView;
 
+  void _openDetails(BuildContext context) {
+    final board = context.read<KanbanCubit?>();
+    context.push(
+      '/tasks/${task.id}',
+      extra: board == null ? task : (task, board),
+    );
+  }
+
   Future<void> _showActions(BuildContext context) async {
     final subscribed = await readSubscription
         ?.call()
@@ -92,106 +197,27 @@ class TaskCard extends StatelessWidget {
       useRootNavigator: ios,
       title: task.title.isEmpty ? 'Без названия' : task.title,
       eyebrow: task.displayId.isEmpty ? 'Действия с задачей' : task.displayId,
-      groups: [
-        for (final group in [
-          [
-            TaskCardAction.edit,
-            TaskCardAction.move,
-            TaskCardAction.dates,
-            TaskCardAction.labels,
-            TaskCardAction.epics,
-          ],
-          [
-            TaskCardAction.pin,
-            if (subscribed == true) TaskCardAction.unsubscribe,
-            if (subscribed == false) TaskCardAction.subscription,
-            TaskCardAction.schedule,
-          ],
-          [
-            TaskCardAction.cover,
-            TaskCardAction.duplicate,
-            TaskCardAction.translate,
-            TaskCardAction.share,
-            TaskCardAction.copyLink,
-          ],
-          [TaskCardAction.archive, TaskCardAction.delete],
-        ])
-          [
-            for (final action in group)
-              if ((!task.archived || action != TaskCardAction.pin) &&
-                  (onAction != null ||
-                      {
-                        TaskCardAction.edit,
-                        TaskCardAction.schedule,
-                        TaskCardAction.share,
-                        TaskCardAction.copyLink,
-                      }.contains(action)))
-                AppMenuAction(
-                  value: action,
-                  label: action == TaskCardAction.pin && task.isPinnedInKanban
-                      ? 'Открепить'
-                      : action.label,
-                  icon: action.icon,
-                  enabled: switch (action) {
-                    TaskCardAction.move => !task.archived && onMove != null,
-                    _ => true,
-                  },
-                  destructive: action == TaskCardAction.delete,
-                  muted: action == TaskCardAction.archive,
-                  opensSubmenu: {
-                    TaskCardAction.epics,
-                    TaskCardAction.labels,
-                    TaskCardAction.move,
-                    TaskCardAction.dates,
-                    TaskCardAction.translate,
-                  }.contains(action),
-                ),
-          ],
-      ],
+      groups: taskCardActionGroups(
+        task,
+        subscribed: subscribed,
+        hasBoardActions: onAction != null,
+        canMove: onMove != null,
+      ),
     );
     if (!context.mounted || action == null || isUpdating) return;
     switch (action) {
       case TaskCardAction.edit:
-        context.push('/tasks/${task.id}', extra: task);
+        _openDetails(context);
       case TaskCardAction.move:
         if (!task.archived) onMove?.call();
       case TaskCardAction.schedule:
         showScheduleProjectTask(context, task);
       case TaskCardAction.copyLink:
-        await _copyTaskLink(context);
+        await copyTaskLink(context, task);
       case TaskCardAction.share:
         await showTaskShareSheet(context, task);
       default:
         onAction?.call(action);
-    }
-  }
-
-  Future<void> _copyTaskLink(BuildContext context) async {
-    final link = Uri.https('jospar.me', '/tasks', {
-      'project': task.projectId,
-      'taskId': task.id,
-    }).toString();
-    try {
-      await Clipboard.setData(ClipboardData(text: link));
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          appSnackBar(
-            context: context,
-            tone: AppSnackBarTone.success,
-            content: Text(tr(context, 'Ссылка скопирована')),
-          ),
-        );
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          appSnackBar(
-            context: context,
-            tone: AppSnackBarTone.error,
-            content: Text(tr(context, 'Не удалось скопировать ссылку.')),
-          ),
-        );
-      }
     }
   }
 
@@ -214,14 +240,9 @@ class TaskCard extends StatelessWidget {
     final estimateMinutes = num.tryParse(
       task.detail?.unknownDetailFields['estimateMinutes']?.toString() ?? '',
     );
-    final plannedMinutes = estimateMinutes?.isFinite == true
+    final timingMinutes = estimateMinutes?.isFinite == true
         ? estimateMinutes!.round()
-        : task.estimate.isFinite
-        ? (task.estimate * 60).round()
         : 0;
-    final timingMinutes = plannedMinutes > 0
-        ? plannedMinutes
-        : task.timerElapsedMs ~/ Duration.millisecondsPerMinute;
     final showTiming =
         cardView.shows(CardField.timing) &&
         task.isTimingEnabled &&
@@ -237,7 +258,7 @@ class TaskCard extends StatelessWidget {
         (cardView.shows(CardField.assignees) && task.assignees.isNotEmpty);
     final overdue = isTaskOverdue(task, DateTime.now());
     return InkWell(
-      onTap: () => context.push('/tasks/${task.id}', extra: task),
+      onTap: () => _openDetails(context),
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: EdgeInsets.all(boardStyle ? 12 : AppSpacing.md),
