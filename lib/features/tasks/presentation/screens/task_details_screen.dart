@@ -2140,7 +2140,7 @@ class _DiscussionState extends State<_Discussion> {
               _isMine(comment) ||
               comment.author.trim().isEmpty ||
               comment.author.contains(']') ||
-              comment.author == 'Удалённый пользователь'
+              comment.author.startsWith('Удалённый пользователь')
           ? null
           : () => widget.onReply?.call(comment.author.trim()),
     );
