@@ -116,6 +116,7 @@ class _ProjectCoverPickerState extends State<ProjectCoverPicker> {
         if (expanded && url != null) const SizedBox(height: AppSpacing.sm),
         Wrap(
           spacing: 4,
+          runSpacing: 4,
           children: [
             for (final preset in projectCoverPresets.entries)
               IconButton(

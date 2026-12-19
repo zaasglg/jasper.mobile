@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:jospar/core/di/service_locator.dart';
 import 'package:jospar/core/router/app_router.dart';
+import 'package:jospar/core/widgets/app_navigation_glass.dart';
 import 'package:jospar/features/kanban/domain/entities/kanban_board_data.dart';
 import 'package:jospar/features/kanban/domain/repositories/kanban_repository.dart';
 import 'package:jospar/features/kanban/presentation/cubit/kanban_cubit.dart';
@@ -108,6 +109,8 @@ void main() {
     'switching projects replaces the board and ignores old responses',
     (tester) async {
       GoogleFonts.config.allowRuntimeFetching = false;
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final repository = _Repository();
       sl.registerFactory<KanbanCubit>(() => KanbanCubit(repository));
       addTearDown(sl.reset);
@@ -152,6 +155,34 @@ void main() {
       repository.responses[0].complete(_board('a', 'Task A'));
       await tester.pumpAndSettle();
       expect(find.text('Task A'), findsOneWidget);
+      final titleCapsule = find.ancestor(
+        of: find.text('Project a'),
+        matching: find.byType(AppNavigationGlass),
+      );
+      final back = find.byTooltip('Назад');
+      final titleGap =
+          tester.getRect(titleCapsule).left - tester.getRect(back).right;
+      expect(titleGap, inInclusiveRange(0.0, 8.0));
+      final toolbar = find.ancestor(
+        of: titleCapsule,
+        matching: find.byType(AppBar),
+      );
+      expect(
+        tester.widget<AppBar>(toolbar.first).backgroundColor,
+        Colors.white,
+      );
+      final actions = find.byTooltip('Действия проекта');
+      expect(
+        find.ancestor(of: actions, matching: find.byType(AppNavigationGlass)),
+        findsOneWidget,
+      );
+      expect(tester.getSize(actions), const Size.square(44));
+      await tester.tap(actions);
+      await tester.pumpAndSettle();
+      final settings = find.text('Настройки проекта');
+      expect(settings, findsOneWidget);
+      Navigator.of(tester.element(settings)).pop();
+      await tester.pumpAndSettle();
       final previousCubit = tester
           .element(find.byType(KanbanBoard))
           .read<KanbanCubit>();

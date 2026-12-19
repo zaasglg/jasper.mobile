@@ -1613,7 +1613,20 @@ class _MessageBody extends StatelessWidget {
       return VoiceMessage(message: message);
     }
     if (message.isCall) return _CallMessage(message: message, isMine: isMine);
-    if (message.isFile) return _AttachmentMessage(message: message);
+    if (message.isFile) {
+      final caption = chatDisplayText(message.attachmentCaption);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _AttachmentMessage(message: message),
+          if (caption.trim().isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(caption, style: AppTypography.body(context)),
+          ],
+        ],
+      );
+    }
     if (renderTask) {
       final link = sharedTaskLink(message.text, message.taskRef);
       if (link != null) {
@@ -2241,10 +2254,10 @@ class _FileCard extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                if (message.text.contains(' · ')) ...[
+                if (message.fileSize case final size?) ...[
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
-                    message.text.split(' · ').skip(1).join(' · '),
+                    size,
                     style: AppTypography.caption(
                       context,
                     )?.copyWith(color: AppColors.of(context).muted),

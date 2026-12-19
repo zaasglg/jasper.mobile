@@ -110,7 +110,7 @@ class ChatMessageModel extends Equatable {
             json['originalName'] ??
             attachment['fileName'] ??
             attachment['name'] ??
-            _fileNameFromText(rawText),
+            (kind == ChatMessageKind.file ? _fileNameFromText(rawText) : null),
       ),
       mimeType: _optionalText(
         json['mimeType'] ??
@@ -119,7 +119,12 @@ class ChatMessageModel extends Equatable {
             attachment['contentType'],
       ),
       fileSize: _optionalText(
-        json['fileSize'] ?? json['size'] ?? attachment['size'],
+        json['fileSize'] ??
+            json['size'] ??
+            attachment['size'] ??
+            (kind == ChatMessageKind.file
+                ? _fileLine.firstMatch(rawText)?.group(2)
+                : null),
       ),
     );
   }
@@ -191,6 +196,14 @@ class ChatMessageModel extends Equatable {
       'bmp',
       'heic',
     }.contains(extension);
+  }
+
+  static final _fileLine = RegExp(r'(?:^|\n\n)📎 (.+?) · ([^\n]+)$');
+
+  String get attachmentCaption {
+    if (!isFile) return '';
+    final match = _fileLine.firstMatch(text);
+    return match == null ? '' : text.substring(0, match.start).trim();
   }
 
   String get attachmentLabel {
@@ -300,7 +313,9 @@ class ChatMessageModel extends Equatable {
     ).hasMatch(text)) {
       return ChatMessageKind.videoMessage;
     }
-    if (text.trimLeft().startsWith('📎')) return ChatMessageKind.file;
+    if (text.trimLeft().startsWith('📎') || _fileLine.hasMatch(text)) {
+      return ChatMessageKind.file;
+    }
     return switch (value?.toString().toUpperCase()) {
       null || '' || 'TEXT' => ChatMessageKind.text,
       'AUDIO' => ChatMessageKind.audio,
@@ -315,6 +330,8 @@ class ChatMessageModel extends Equatable {
   }
 
   static String? _fileNameFromText(String text) {
+    final name = _fileLine.firstMatch(text)?.group(1);
+    if (name != null) return name;
     final clean = text.replaceFirst(RegExp(r'^\s*📎\s*'), '').trim();
     if (clean.isEmpty) return null;
     final separator = clean.indexOf(' · ');

@@ -161,6 +161,17 @@ class _BoardCubit extends Cubit<KanbanState> implements KanbanCubit {
     emit(state.copyWith(columns: columns, tasks: tasks, movingTaskIds: busy));
   }
 
+  final refreshedProjects = <String>[];
+
+  @override
+  Future<void> load(
+    String projectId, {
+    bool refresh = false,
+    bool Function()? isActive,
+  }) async {
+    if (refresh) refreshedProjects.add(projectId);
+  }
+
   final moves = <int>[];
   final transfers = <(String, String, int)>[];
   final archived = <String>[];
@@ -246,6 +257,39 @@ Future<TestGesture> _holdTask(WidgetTester tester, String title) async {
 }
 
 void main() {
+  testWidgets('uses the web column tint and refreshes it after resume', (
+    tester,
+  ) async {
+    final cubit = _BoardCubit();
+    final columns = cubit.state.columns;
+    cubit.replaceBoard(
+      columns: [
+        const KanbanColumnModel(
+          id: 'c',
+          name: 'Backlog',
+          statusMap: 'TODO',
+          color: '#EAB308',
+          order: 0,
+        ),
+        columns[1],
+      ],
+    );
+    await _showDragBoard(tester, cubit);
+
+    final column = tester.widget<Stack>(
+      find.byKey(const ValueKey('kanban-column-c')),
+    );
+    final surface =
+        (column.children.first as Align).child! as AnimatedContainer;
+    final decoration = surface.decoration! as BoxDecoration;
+    expect(decoration.color!.toARGB32(), 0xFFF4E6BA);
+
+    tester
+        .state<KanbanBoardState>(find.byType(KanbanBoard))
+        .didChangeAppLifecycleState(AppLifecycleState.resumed);
+    expect(cubit.refreshedProjects, ['p']);
+  });
+
   testWidgets('add column is after the last column on a phone', (tester) async {
     final cubit = _BoardCubit();
     await _showDragBoard(tester, cubit, size: const Size(360, 780));

@@ -5,9 +5,9 @@ import '../../../../core/theme/app_ui_tokens.dart';
 import '../../../kanban/presentation/widgets/board_style.dart';
 import '../../../storage/domain/entities/storage_scope.dart';
 import '../../../storage/domain/entities/storage_enums.dart';
-import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_action_menu.dart';
 import '../../../../core/widgets/app_back_button.dart';
+import '../../../../core/widgets/app_navigation_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -133,48 +133,55 @@ class _ProjectDetailsScreenState extends State<ProjectDetailsScreen> {
           appBar: DashboardAppBar(
             compact: true,
             bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(48),
+              preferredSize: const Size.fromHeight(kToolbarHeight),
               child: AppBar(
                 primary: false,
-                toolbarHeight: 48,
-                leadingWidth: 48,
-                titleSpacing: 6,
+                toolbarHeight: kToolbarHeight,
+                leadingWidth: 56,
+                titleSpacing: 0,
                 centerTitle: false,
                 titleTextStyle: AppTypography.title(
                   context,
                 )?.copyWith(fontSize: BoardStyle.columnTitleSize),
-                shape: Border(
-                  bottom: BorderSide(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.outlineVariant.withValues(alpha: 0.5),
+                backgroundColor:
+                    Theme.of(context).brightness == Brightness.light
+                    ? Colors.white
+                    : AppNavigationGlass.pageBackground(context).withValues(
+                        alpha: MediaQuery.highContrastOf(context) ? 1 : .95,
+                      ),
+                surfaceTintColor: Colors.transparent,
+                leading: Center(
+                  child: AppNavigationGlass(
+                    child: SizedBox.square(
+                      dimension: 44,
+                      child: AppBackButton(onPressed: context.pop),
+                    ),
                   ),
                 ),
-                backgroundColor: Theme.of(context).brightness == Brightness.dark
-                    ? Theme.of(context).colorScheme.surface
-                    : Colors.white,
-                surfaceTintColor: Colors.transparent,
-                leading: AppBackButton(onPressed: context.pop),
-                actionsPadding: const EdgeInsetsDirectional.only(end: 8),
+                actionsPadding: const EdgeInsetsDirectional.only(end: 10),
                 actions: [
                   if (project != null) ...[
-                    SizedBox.square(
-                      dimension: 44,
-                      child: ProjectTaskFilterButton(
-                        onPressed: () =>
-                            _boardKey.currentState?.showTaskFilters(),
+                    AppNavigationGlass(
+                      child: SizedBox.square(
+                        dimension: 44,
+                        child: ProjectTaskFilterButton(
+                          onPressed: () =>
+                              _boardKey.currentState?.showTaskFilters(),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    SizedBox.square(
-                      dimension: 44,
-                      child: IconButton(
-                        tooltip: tr(context, 'Действия проекта'),
-                        icon: const Icon(
-                          LucideIcons.settings,
-                          size: BoardStyle.iconSize,
+                    const SizedBox(width: 6),
+                    AppNavigationGlass(
+                      child: SizedBox.square(
+                        dimension: 44,
+                        child: IconButton(
+                          tooltip: tr(context, 'Действия проекта'),
+                          icon: const Icon(
+                            LucideIcons.ellipsis,
+                            size: BoardStyle.iconSize,
+                          ),
+                          onPressed: () => _showProjectActions(project),
                         ),
-                        onPressed: () => _showProjectActions(project),
                       ),
                     ),
                   ],
@@ -246,45 +253,41 @@ class _ProjectSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AppColors.of(context);
-    return AppActionMenuButton<ProjectModel>(
-      title: tr(context, 'Выбрать проект'),
-      tooltip: tr(context, 'Выбрать проект'),
-      onSelected: (selected) =>
-          context.go('/projects/${selected.id}', extra: selected),
-      groups: [
-        [
-          for (final item in projects)
-            AppMenuAction(
-              value: item,
-              label: item.name,
-              icon: LucideIcons.folder,
-              selected: item.id == project.id,
-            ),
-        ],
-      ],
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Flexible(
-            child: Text(
-              project.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox.square(
-            dimension: 24,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.badgeSurface,
-                shape: BoxShape.circle,
+    return AppNavigationGlass(
+      capsule: true,
+      child: AppActionMenuButton<ProjectModel>(
+        title: tr(context, 'Выбрать проект'),
+        tooltip: tr(context, 'Выбрать проект'),
+        onSelected: (selected) =>
+            context.go('/projects/${selected.id}', extra: selected),
+        groups: [
+          [
+            for (final item in projects)
+              AppMenuAction(
+                value: item,
+                label: item.name,
+                icon: LucideIcons.folder,
+                selected: item.id == project.id,
               ),
-              child: Icon(LucideIcons.chevronDown, size: 14, color: colors.ink),
-            ),
-          ),
+          ],
         ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  project.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(LucideIcons.chevronDown, size: 14),
+            ],
+          ),
+        ),
       ),
     );
   }

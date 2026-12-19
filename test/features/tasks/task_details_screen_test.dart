@@ -917,32 +917,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('the first element creates a checklist and failures roll back', () async {
-    final repository = _ChecklistRepository();
-    final cubit = TaskDetailsCubit(repository, _ProfileRepository());
-    addTearDown(cubit.close);
-    await cubit.load('task-1');
-    await cubit.deleteChecklist('checklist-1');
+  test(
+    'the first element creates a checklist and failures roll back',
+    () async {
+      final repository = _ChecklistRepository();
+      final cubit = TaskDetailsCubit(repository, _ProfileRepository());
+      addTearDown(cubit.close);
+      await cubit.load('task-1');
+      await cubit.deleteChecklist('checklist-1');
 
-    expect(await cubit.addChecklistItem('Первый'), isTrue);
-    final list = cubit.state.detail.checklists.single;
-    expect(list.name, 'Чек-лист');
-    expect(list.items.single.text, 'Первый');
+      expect(await cubit.addChecklistItem('Первый'), isTrue);
+      final list = cubit.state.detail.checklists.single;
+      expect(list.name, 'Чек-лист');
+      expect(list.items.single.text, 'Первый');
 
-    expect(
-      await cubit.addChecklistItem(
-        'Без родителя',
-        listId: list.id,
-        parentId: 'gone',
-      ),
-      isFalse,
-    );
+      expect(
+        await cubit.addChecklistItem(
+          'Без родителя',
+          listId: list.id,
+          parentId: 'gone',
+        ),
+        isFalse,
+      );
 
-    final before = cubit.state.detail;
-    repository.fail = true;
-    expect(await cubit.addChecklistItem('Второй'), isFalse);
-    expect(cubit.state.detail, before);
-  });
+      final before = cubit.state.detail;
+      repository.fail = true;
+      expect(await cubit.addChecklistItem('Второй'), isFalse);
+      expect(cubit.state.detail, before);
+    },
+  );
 
   test(
     'checklist changes preserve other detail and roll back failed saves',
@@ -1048,6 +1051,13 @@ void main() {
     await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pumpAndSettle();
     final hours = find.byKey(const Key('task-timing-hours'));
+    final minutes = find.byKey(const Key('task-timing-minutes'));
+    TextField timingField(Finder field) => tester.widget<TextField>(
+      find.descendant(of: field, matching: find.byType(TextField)),
+    );
+
+    expect(timingField(hours).controller!.text, '1');
+    expect(timingField(minutes).controller!.text, '30');
     await tester.enterText(hours, '1');
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     final hoursField = find.descendant(
@@ -1069,11 +1079,20 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
     await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pumpAndSettle();
+    expect(timingField(hours).controller!.text, isEmpty);
+    expect(timingField(hours).decoration!.hintText, '0');
+    expect(timingField(minutes).controller!.text, '30');
     await tester.tap(find.text('Убрать тайминг'));
     await tester.pumpAndSettle();
     expect(find.text('0 ч'), findsNWidgets(2));
     expect(cubit.state.task!.estimate, 0);
     expect(tester.testTextInput.isVisible, isFalse);
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    await tester.pumpAndSettle();
+    for (final field in [hours, minutes]) {
+      expect(timingField(field).controller!.text, isEmpty);
+      expect(timingField(field).decoration!.hintText, '0');
+    }
     expect(tester.takeException(), isNull);
   });
 

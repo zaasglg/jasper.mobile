@@ -29,6 +29,12 @@ class DashboardWidgetDefinition extends Equatable {
   bool get available => id != 'calendar';
   static const all = [
     DashboardWidgetDefinition(
+      'task-map',
+      'Карта',
+      'Местоположения задач на карте',
+      rows: 20,
+    ),
+    DashboardWidgetDefinition(
       'daily-motivation',
       'AI',
       'Фокус дня и рекомендации',

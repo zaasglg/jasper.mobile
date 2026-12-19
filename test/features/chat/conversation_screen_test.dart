@@ -817,8 +817,9 @@ void main() {
                   'threadId': 'general',
                   'authorName': 'RBV',
                   'createdAt': '2026-09-19T15:10:00Z',
-                  'kind': 'FILE',
-                  'text': '📎 Текстовый документ.txt · 4 КБ',
+                  'kind': 'TEXT',
+                  'text':
+                      'Проверьте документ\n\n📎 Текстовый документ.txt · 4 КБ',
                 }),
               ],
             ),
@@ -833,6 +834,7 @@ void main() {
     expect(find.byKey(const Key('file-attachment-file-1')), findsOneWidget);
     expect(find.text('Текстовый документ.txt'), findsOneWidget);
     expect(find.text('4 КБ'), findsOneWidget);
+    expect(find.text('Проверьте документ'), findsOneWidget);
     expect(find.text('📎 Текстовый документ.txt · 4 КБ'), findsNothing);
   });
 }

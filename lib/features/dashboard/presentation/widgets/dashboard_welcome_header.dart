@@ -1,4 +1,3 @@
-import 'package:jospar/core/localization/app_translations.dart';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -8,11 +7,11 @@ import '../../../../core/theme/app_ui_tokens.dart';
 class DashboardWelcomeHeader extends StatelessWidget {
   const DashboardWelcomeHeader({
     super.key,
-    this.name = 'Пользователь',
+    this.quote = const SizedBox.shrink(),
     this.onEdit,
     this.onCreate,
   });
-  final String name;
+  final Widget quote;
   final VoidCallback? onEdit;
   final VoidCallback? onCreate;
 
@@ -37,28 +36,7 @@ class DashboardWelcomeHeader extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    tr(context, 'Приветствую,'),
-                    style: AppTypography.body(
-                      context,
-                    )?.copyWith(color: AppColors.of(context).muted),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    name,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: AppColors.of(context).ink,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            Expanded(child: quote),
             const SizedBox(width: AppSpacing.sm),
             DecoratedBox(
               decoration: BoxDecoration(

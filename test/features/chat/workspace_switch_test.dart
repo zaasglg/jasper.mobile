@@ -12,6 +12,49 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   test(
+    'creating a channel sends the chosen workspace in body and header',
+    () async {
+      final storage = WorkspaceSelectionStorage(const FlutterSecureStorage());
+      storage.stageSelection('first', scope: ['first', 'second']);
+      final requests = <RequestOptions>[];
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              requests.add(request);
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  data: {
+                    'id': 'new-channel',
+                    'name': 'News',
+                    'workspaceId': 'second',
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      final repository = ChatRepositoryImpl(
+        dio,
+        storage,
+        workspaceId: 'second',
+      );
+      addTearDown(repository.dispose);
+      addTearDown(dio.close);
+
+      final result = await repository.createChannel(name: 'News');
+      final request = requests.single;
+      expect(request.path, 'channels');
+      expect(request.method, 'POST');
+      expect(request.headers['X-Workspace-Id'], 'second');
+      expect(request.data['workspaceId'], 'second');
+      expect(result.workspaceId, 'second');
+      expect(await storage.read(), 'first');
+    },
+  );
+
+  test(
     'a workspace switch replaces channels and ignores the old response',
     () async {
       final storage = WorkspaceSelectionStorage(const FlutterSecureStorage());

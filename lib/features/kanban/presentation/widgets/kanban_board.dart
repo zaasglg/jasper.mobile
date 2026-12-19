@@ -143,7 +143,18 @@ class KanbanBoardState extends State<KanbanBoard> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadCardView();
+    if (state != AppLifecycleState.resumed) return;
+    _loadCardView();
+    if (!mounted ||
+        !TickerMode.valuesOf(context).enabled ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final cubit = context.read<KanbanCubit>();
+    if (cubit.state.projectId == widget.project.id &&
+        cubit.state.status == KanbanStatus.success) {
+      unawaited(cubit.load(widget.project.id, refresh: true));
+    }
   }
 
   Future<void> _loadCardView() async {
@@ -1722,20 +1733,14 @@ class _KanbanColumnState extends State<_KanbanColumn>
   Widget build(BuildContext context) {
     super.build(context);
     final colors = Theme.of(context).colorScheme;
-    final baseBackground = BoardStyle.listBackground(context);
-    final columnBackground = widget.column.color == null
-        ? baseBackground
-        : Color.alphaBlend(
-            _parseColumnColor(widget.column.color).withValues(
-              alpha: Theme.of(context).brightness == Brightness.dark
-                  ? 0.22
-                  : 0.18,
-            ),
-            baseBackground,
-          );
-    final counterColor = widget.column.color == null
-        ? BoardStyle.badgeBackground(context)
-        : _parseColumnColor(widget.column.color).withValues(alpha: 1);
+    final savedColor = widget.column.color;
+    final columnColor = savedColor == null
+        ? null
+        : _parseColumnColor(savedColor);
+    final columnBackground = BoardStyle.columnBackground(context, columnColor);
+    final counterColor =
+        columnColor?.withValues(alpha: 1) ??
+        BoardStyle.badgeBackground(context);
     final counterTextColor =
         ThemeData.estimateBrightnessForColor(counterColor) == Brightness.dark
         ? Colors.white

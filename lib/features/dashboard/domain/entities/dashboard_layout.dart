@@ -52,6 +52,11 @@ class DashboardLayout extends Equatable {
           resourceNames: [],
         ),
       ),
+      const DashboardWidgetSlot(
+        id: 'task-map',
+        instanceId: 'task-map',
+        visible: false,
+      ),
     ],
   );
 

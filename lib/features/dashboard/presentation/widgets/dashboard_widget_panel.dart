@@ -11,6 +11,8 @@ import 'dashboard_scrum_widget.dart';
 import 'dashboard_kpi_widget.dart';
 import 'dashboard_team_widget.dart';
 import 'dashboard_task_list_sheet.dart';
+import 'dashboard_task_map.dart';
+import '../../../tasks/data/models/task_location_model.dart';
 import '../../../../core/widgets/user_avatar.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -27,6 +29,7 @@ import '../cubit/dashboard_layout_cubit.dart';
 
 IconData dashboardWidgetIcon(String id) => switch (id) {
   'daily-motivation' => LucideIcons.sparkles500,
+  'task-map' => LucideIcons.mapPin,
   'kpi-group' => LucideIcons.layoutDashboard500,
   'tasks-summary' => LucideIcons.listChecks500,
   'activity' => LucideIcons.clock500,
@@ -189,8 +192,97 @@ class _DashboardWidgetPanelState extends State<DashboardWidgetPanel> {
     if (mounted) cubit.refreshContent();
   }
 
+  Widget _taskMap(dynamic data) {
+    final selected = widget.slot.options.projectIds ?? const <String>[];
+    final projects = flattenDashboardProjects(widget.projects);
+    final scope = selected.isEmpty
+        ? projects.map((project) => project.id).toSet()
+        : projects
+              .where((project) => selected.contains(project.id))
+              .expand((project) => flattenDashboardProjects([project]))
+              .map((project) => project.id)
+              .toSet();
+    final markers = <(double, double), List<Map<String, dynamic>>>{};
+    final addresses = <(double, double), String>{};
+    var withoutCoordinates = 0;
+    for (final task in DashboardRepositoryImpl.items(data)) {
+      if (!scope.contains(task['projectId']) || task['archived'] == true) {
+        continue;
+      }
+      final id = task['id'];
+      final location = TaskLocationModel.parse(
+        dashboardObject(task['detail'])['location'],
+      );
+      final lat = location?.latitude;
+      final lng = location?.longitude;
+      if (id is! String || id.isEmpty || lat == null || lng == null) {
+        withoutCoordinates++;
+        continue;
+      }
+      final point = (lat, lng);
+      markers.putIfAbsent(point, () => []).add(task);
+      addresses.putIfAbsent(point, () => location!.address);
+    }
+    final tasksByMarker = {
+      for (final group in markers.values) group.first['id'] as String: group,
+    };
+    final points = [
+      for (final MapEntry(key: point, value: tasks) in markers.entries)
+        (
+          tasks.first['id'] as String,
+          tasks.length == 1
+              ? tasks.first['title']?.toString() ?? addresses[point]!
+              : '${tasks.length} · ${addresses[point]}',
+          point.$1,
+          point.$2,
+        ),
+    ];
+    final mappedCount = markers.values.fold(
+      0,
+      (sum, tasks) => sum + tasks.length,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (points.isEmpty)
+          _empty(tr(context, 'Нет задач с координатами'))
+        else
+          DashboardTaskMap(
+            tasks: points,
+            onOpenTask: (id) async {
+              final tasks = tasksByMarker[id];
+              if (tasks == null) return;
+              if (tasks.length == 1) {
+                await _openTask(id);
+                return;
+              }
+              final point = points.firstWhere((point) => point.$1 == id);
+              final selectedId = await showModalBottomSheet<String>(
+                context: context,
+                isScrollControlled: true,
+                showDragHandle: true,
+                builder: (_) => DashboardTaskListSheet(
+                  title: addresses[(point.$3, point.$4)]!,
+                  tasks: tasks,
+                  projects: widget.projects,
+                ),
+              );
+              if (selectedId != null && mounted) await _openTask(selectedId);
+            },
+          ),
+        const SizedBox(height: 8),
+        Text(
+          '${tr(context, 'На карте:')} $mappedCount '
+          '${tr(context, '· Без координат:')} $withoutCoordinates',
+          style: TextStyle(fontSize: 12, color: AppColors.of(context).muted),
+        ),
+      ],
+    );
+  }
+
   Widget _content(dynamic data) {
     final kind = widget.slot.id;
+    if (kind == 'task-map') return _taskMap(data);
     if (kind == 'calendar') {
       final items =
           (data as List<PlannerItemModel>)
@@ -479,7 +571,10 @@ class _DashboardWidgetPanelState extends State<DashboardWidgetPanel> {
                         : null,
                     title: widget.slot.id == 'daily-motivation'
                         ? tr(context, 'AI рекомендации')
-                        : widget.slot.definition?.title ?? widget.slot.id,
+                        : tr(
+                            context,
+                            widget.slot.definition?.title ?? widget.slot.id,
+                          ),
                     titleFontWeight: widget.slot.id == 'daily-motivation'
                         ? FontWeight.w600
                         : null,

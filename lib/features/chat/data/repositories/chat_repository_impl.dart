@@ -966,6 +966,7 @@ class ChatRepositoryImpl
     try {
       final response = await _dio.post<dynamic>(
         'channels',
+        options: Options(headers: _scopeHeaders),
         data: <String, dynamic>{
           'name': name.trim(),
           'workspaceId': workspaceId,

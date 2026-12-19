@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:jospar/core/localization/app_translations.dart';
 import '../widgets/project_drag.dart';
 import '../widgets/project_cover_image.dart';
@@ -7,6 +9,8 @@ import '../../../dashboard/presentation/widgets/dashboard_app_bar.dart';
 import '../../../../core/theme/app_icon_sizes.dart';
 import '../../../../core/theme/app_ui_tokens.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/app_collapsible_group_header.dart';
+import '../../../../core/widgets/app_navigation_glass.dart';
 import '../../../kanban/presentation/widgets/board_style.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -150,6 +154,7 @@ class _ProjectsBodyState extends State<_ProjectsBody> {
   final _search = TextEditingController();
   final _dragActive = ValueNotifier(false);
   final _dragPreview = ProjectDragPreview();
+  final _collapsedWorkspaces = <String>{};
   bool _listView = true;
 
   @override
@@ -190,7 +195,9 @@ class _ProjectsBodyState extends State<_ProjectsBody> {
               controller: _search,
               projectCount: buildProjectTree(state.projects).length,
               listView: _listView,
-              onSearchChanged: (_) => setState(() {}),
+              onSearchChanged: (value) => setState(() {
+                if (value.trim().isNotEmpty) _collapsedWorkspaces.clear();
+              }),
               onClear: () => setState(_search.clear),
               onViewChanged: (value) => setState(() => _listView = value),
             ),
@@ -281,6 +288,23 @@ class _ProjectsBodyState extends State<_ProjectsBody> {
         ),
       );
     }
+    final workspaceState = context.watch<WorkspaceCubit>().state;
+    final selectedIds = workspaceState is WorkspaceLoaded
+        ? workspaceState.effectiveSelectedIds
+        : <String>{};
+    final grouped = selectedIds.length > 1;
+    final groups = <(WorkspaceModel?, List<ProjectModel>)>[
+      if (!grouped) (null, projects),
+      if (grouped && workspaceState is WorkspaceLoaded)
+        for (final workspace in workspaceState.workspaces)
+          if (selectedIds.contains(workspace.id))
+            (
+              workspace,
+              projects
+                  .where((project) => project.workspaceId == workspace.id)
+                  .toList(),
+            ),
+    ];
     return RefreshIndicator(
       color: _accent,
       onRefresh: () => context.read<ProjectsCubit>().loadForWorkspace(
@@ -297,96 +321,113 @@ class _ProjectsBodyState extends State<_ProjectsBody> {
           return CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.xxs,
-                  AppSpacing.md,
-                  bottom,
-                ),
-                sliver: _listView
-                    ? SliverList.separated(
-                        findItemIndexCallback: (key) {
-                          final index = projects.indexWhere(
-                            (p) =>
-                                key ==
-                                ValueKey(
-                                  'group-${p.id}-${widget.workspace.id}',
-                                ),
-                          );
-                          return index < 0 ? null : index;
-                        },
-                        itemCount: projects.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, index) => _ProjectGroup(
-                          key: ValueKey(
-                            'group-${projects[index].id}-${widget.workspace.id}',
-                          ),
-                          project: projects[index],
-                          compact: true,
-                          onOpen: _openProject,
-                          child: _ProjectRow(
-                            compact: true,
-                            project: projects[index],
-                            calculatedProgress:
-                                state.projectTaskProgress[projects[index].id],
-                            onTap: () => _openProject(projects[index]),
-                          ),
+              for (final (workspace, items) in groups)
+                if (items.isNotEmpty) ...[
+                  if (workspace != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.md,
+                          8,
+                          AppSpacing.md,
+                          8,
                         ),
-                      )
-                    : SliverToBoxAdapter(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (
-                              var column = 0;
-                              column < columns;
-                              column++
-                            ) ...[
-                              if (column > 0)
-                                const SizedBox(width: AppSpacing.smMd),
-                              Expanded(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    for (
-                                      var index = column;
-                                      index < projects.length;
-                                      index += columns
-                                    )
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: AppSpacing.smMd,
-                                        ),
-                                        child: _ProjectGroup(
-                                          key: ValueKey(
-                                            'group-${projects[index].id}-${widget.workspace.id}',
-                                          ),
-                                          project: projects[index],
-                                          compact: false,
-                                          onOpen: _openProject,
-                                          child: _ProjectRow(
-                                            project: projects[index],
-                                            calculatedProgress:
-                                                state
-                                                    .projectTaskProgress[projects[index]
-                                                    .id],
-                                            onTap: () =>
-                                                _openProject(projects[index]),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ],
+                        child: AppCollapsibleGroupHeader(
+                          key: ValueKey('projects-workspace-${workspace.id}'),
+                          title: workspace.name.trim().isEmpty
+                              ? tr(context, 'Без названия')
+                              : workspace.name,
+                          count: items.length,
+                          expanded: !_collapsedWorkspaces.contains(
+                            workspace.id,
+                          ),
+                          onToggle: () => setState(() {
+                            if (!_collapsedWorkspaces.add(workspace.id)) {
+                              _collapsedWorkspaces.remove(workspace.id);
+                            }
+                          }),
                         ),
                       ),
-              ),
+                    ),
+                  if (workspace == null ||
+                      !_collapsedWorkspaces.contains(workspace.id))
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        AppSpacing.xxs,
+                        AppSpacing.md,
+                        AppSpacing.sm,
+                      ),
+                      sliver: _projectSliver(items, state, columns),
+                    ),
+                ],
+              SliverToBoxAdapter(child: SizedBox(height: bottom)),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _projectSliver(
+    List<ProjectModel> projects,
+    ProjectsState state,
+    int columns,
+  ) {
+    ValueKey<String> projectKey(ProjectModel project) =>
+        ValueKey('group-${project.id}-${widget.workspace.id}');
+
+    Widget card(ProjectModel project) => _ProjectGroup(
+      key: projectKey(project),
+      project: project,
+      compact: _listView,
+      onOpen: _openProject,
+      child: _ProjectRow(
+        compact: _listView,
+        project: project,
+        calculatedProgress: state.projectTaskProgress[project.id],
+        onTap: () => _openProject(project),
+      ),
+    );
+
+    if (_listView) {
+      return SliverList.separated(
+        findItemIndexCallback: (key) {
+          final index = projects.indexWhere(
+            (project) => projectKey(project) == key,
+          );
+          return index < 0 ? null : index;
+        },
+        itemCount: projects.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (_, index) => card(projects[index]),
+      );
+    }
+
+    return SliverToBoxAdapter(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var column = 0; column < columns; column++) ...[
+            if (column > 0) const SizedBox(width: AppSpacing.smMd),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (
+                    var index = column;
+                    index < projects.length;
+                    index += columns
+                  )
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.smMd),
+                      child: card(projects[index]),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -418,59 +459,55 @@ class _ProjectsToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final surface = dark ? colors.surfaceContainerLow : Colors.white;
-    final borderColor = dark ? colors.outlineVariant : const Color(0xFFE8EAF0);
     final activeBg = dark
         ? _accent.withValues(alpha: 0.22)
         : AppColors.of(context).outgoingMessage;
     final activeFg = dark ? colors.primary : _accent;
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: borderColor),
-    );
     final focusedBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(18),
       borderSide: const BorderSide(color: _accent, width: 1.5),
     );
 
-    final search = TextField(
-      key: const Key('projects-search'),
-      controller: controller,
-      textInputAction: TextInputAction.search,
-      style: AppTypography.body(context)?.copyWith(color: colors.onSurface),
-      cursorColor: _accent,
-      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-      onChanged: onSearchChanged,
-      decoration: InputDecoration(
-        hintText: tr(context, 'Поиск проектов'),
-        hintStyle: AppTypography.body(
-          context,
-        )?.copyWith(color: colors.onSurfaceVariant),
-        prefixIcon: Icon(
-          LucideIcons.search,
-          size: AppIconSizes.standard,
-          color: colors.onSurfaceVariant,
+    final search = AppNavigationGlass(
+      capsule: true,
+      child: TextField(
+        key: const Key('projects-search'),
+        controller: controller,
+        textInputAction: TextInputAction.search,
+        style: AppTypography.body(context)?.copyWith(color: colors.onSurface),
+        cursorColor: _accent,
+        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+        onChanged: onSearchChanged,
+        decoration: InputDecoration(
+          hintText: tr(context, 'Поиск проектов'),
+          hintStyle: AppTypography.body(
+            context,
+          )?.copyWith(color: colors.onSurfaceVariant),
+          prefixIcon: Icon(
+            LucideIcons.search,
+            size: AppIconSizes.standard,
+            color: colors.onSurfaceVariant,
+          ),
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : IconButton(
+                  key: const Key('projects-search-clear'),
+                  tooltip: tr(context, 'Очистить поиск'),
+                  onPressed: onClear,
+                  icon: const Icon(LucideIcons.x, size: AppIconSizes.standard),
+                ),
+          filled: false,
+          hoverColor: colors.onSurface.withValues(alpha: .04),
+          isDense: true,
+          constraints: const BoxConstraints(minHeight: AppSpacing.touchTarget),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.smMd,
+            vertical: AppSpacing.smMd,
+          ),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: focusedBorder,
         ),
-        suffixIcon: controller.text.isEmpty
-            ? null
-            : IconButton(
-                key: const Key('projects-search-clear'),
-                tooltip: tr(context, 'Очистить поиск'),
-                onPressed: onClear,
-                icon: const Icon(LucideIcons.x, size: AppIconSizes.standard),
-              ),
-        filled: true,
-        fillColor: surface,
-        hoverColor: colors.onSurface.withValues(alpha: .04),
-        isDense: true,
-        constraints: const BoxConstraints(minHeight: AppSpacing.touchTarget),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.smMd,
-          vertical: AppSpacing.smMd,
-        ),
-        border: border,
-        enabledBorder: border,
-        focusedBorder: focusedBorder,
       ),
     );
 
@@ -508,34 +545,76 @@ class _ProjectsToolbar extends StatelessWidget {
       ],
     );
 
-    final actions = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final list in [false, true]) ...[
-          if (list) const SizedBox(width: 4),
-          IconButton(
-            key: Key(list ? 'projects-list-view' : 'projects-card-view'),
-            tooltip: list ? tr(context, 'Список') : tr(context, 'Карточки'),
-            isSelected: listView == list,
-            onPressed: () => onViewChanged(list),
-            style: IconButton.styleFrom(
-              fixedSize: const Size.square(38),
-              minimumSize: const Size.square(38),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              padding: EdgeInsets.zero,
-              backgroundColor: listView == list ? activeBg : Colors.transparent,
-              foregroundColor: listView == list
-                  ? activeFg
-                  : colors.onSurfaceVariant,
-              shape: const CircleBorder(),
+    const viewButtonSize = Size(40, 38);
+    final actions = AppNavigationGlass(
+      key: const Key('projects-view-glass'),
+      capsule: true,
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedAlign(
+                  alignment: listView
+                      ? AlignmentDirectional.centerEnd
+                      : AlignmentDirectional.centerStart,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  child: SizedBox(
+                    width: viewButtonSize.width,
+                    height: viewButtonSize.height,
+                    child: Center(
+                      child: Container(
+                        key: const Key('projects-view-selection'),
+                        width: 34,
+                        height: 32,
+                        decoration: ShapeDecoration(
+                          color: activeBg,
+                          shape: const StadiumBorder(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
-            icon: Icon(
-              list ? LucideIcons.list : LucideIcons.layoutGrid,
-              size: AppIconSizes.standard,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final list in [false, true])
+                  IconButton(
+                    key: Key(
+                      list ? 'projects-list-view' : 'projects-card-view',
+                    ),
+                    tooltip: list
+                        ? tr(context, 'Список')
+                        : tr(context, 'Карточки'),
+                    isSelected: listView == list,
+                    onPressed: () => onViewChanged(list),
+                    style: IconButton.styleFrom(
+                      fixedSize: viewButtonSize,
+                      minimumSize: viewButtonSize,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: EdgeInsets.zero,
+                      foregroundColor: listView == list
+                          ? activeFg
+                          : colors.onSurfaceVariant,
+                      shape: const StadiumBorder(),
+                    ),
+                    icon: Icon(
+                      list ? LucideIcons.list : LucideIcons.layoutGrid,
+                      size: 16,
+                    ),
+                  ),
+              ],
             ),
-          ),
-        ],
-      ],
+          ],
+        ),
+      ),
     );
 
     return Column(
@@ -892,6 +971,7 @@ class _ProjectRow extends StatelessWidget {
         onTap: onTap,
       );
     }
+    final hasCover = project.coverUrl != null;
     final variant = _projectCoverSeed(project.id);
     final cover = _projectCovers[variant % _projectCovers.length];
     final headerBg = isDark
@@ -900,12 +980,6 @@ class _ProjectRow extends StatelessWidget {
             colorScheme.surfaceContainerLow,
           )
         : cover.base;
-    final iconColor = isDark
-        ? Color.lerp(cover.ink, Colors.white, .4)!
-        : cover.ink;
-    final iconBg = isDark
-        ? cover.ink.withValues(alpha: .18)
-        : Colors.white.withValues(alpha: .82);
     return Semantics(
       button: true,
       label: tr(context, "{p0}, выполнено {p1} процентов", {
@@ -917,70 +991,48 @@ class _ProjectRow extends StatelessWidget {
         child: InkWell(
           key: Key('project-row-${project.id}'),
           onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _ProjectHeader(
-                url: project.coverUrl,
-                folderTab: true,
-                tintStrength: .25,
-                background: headerBg,
-                child: Container(
+          child: _ProjectHeader(
+            url: project.coverUrl,
+            folderTab: true,
+            fadeCoverForText: true,
+            background: headerBg,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
                   height: 58,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: _ProjectQuickActions(project: project),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: iconBg,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: Colors.white.withValues(
-                              alpha: isDark ? .08 : .7,
-                            ),
-                          ),
-                        ),
-                        child: Icon(
-                          LucideIcons.folder,
-                          color: iconColor,
-                          size: 18,
+                      Text(
+                        project.name.trim().isEmpty
+                            ? tr(context, 'Без названия')
+                            : project.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.25,
+                          letterSpacing: -0.2,
+                          color: hasCover
+                              ? Colors.white
+                              : colorScheme.onSurface,
                         ),
                       ),
-                      const Spacer(),
-                      _ProjectQuickActions(project: project),
+                      const SizedBox(height: 12),
+                      _ProjectProgress(progress: progress, onCover: hasCover),
                     ],
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ProjectWorkspaceLabel(project: project),
-                    Text(
-                      project.name.trim().isEmpty
-                          ? tr(context, 'Без названия')
-                          : project.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        height: 1.25,
-                        letterSpacing: -0.2,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _ProjectProgress(progress: progress),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -989,33 +1041,47 @@ class _ProjectRow extends StatelessWidget {
 }
 
 class _ProjectProgress extends StatelessWidget {
-  const _ProjectProgress({required this.progress, this.small = false});
+  const _ProjectProgress({
+    required this.progress,
+    this.small = false,
+    this.onCover = false,
+  });
 
   final double progress;
   final bool small;
+  final bool onCover;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final state = context.watch<ProjectsCubit>().state;
     if (state.isProgressLoading && state.projectTaskProgress.isEmpty) {
-      return const Align(
+      return Align(
         alignment: Alignment.centerRight,
         child: SizedBox.square(
           dimension: 14,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: onCover ? Colors.white : null,
+          ),
         ),
       );
     }
     if (state.progressErrorMessage != null &&
         state.projectTaskProgress.isEmpty) {
-      return const Text('—', textAlign: TextAlign.right);
+      return Text(
+        '—',
+        textAlign: TextAlign.right,
+        style: TextStyle(color: onCover ? Colors.white : null),
+      );
     }
-    final color = progress == 100
+    final color = onCover
+        ? Colors.white
+        : progress == 100
         ? AppColors.of(context).success
         : progress == 0
         ? colors.onSurfaceVariant
-        : _accent;
+        : AppColors.of(context).accent;
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
@@ -1023,10 +1089,12 @@ class _ProjectProgress extends StatelessWidget {
           Expanded(
             child: LinearProgressIndicator(
               value: progress / 100,
-              minHeight: small ? 3 : 4,
+              minHeight: small ? 3 : 5,
               borderRadius: BorderRadius.circular(AppRadius.pill),
               color: color,
-              backgroundColor: color.withValues(alpha: .12),
+              backgroundColor: color.withValues(
+                alpha: onCover ? .33 : (small ? .12 : .24),
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -1043,70 +1111,6 @@ class _ProjectProgress extends StatelessWidget {
       ],
     );
   }
-}
-
-class _ProjectWorkspaceLabel extends StatelessWidget {
-  const _ProjectWorkspaceLabel({required this.project});
-
-  final ProjectModel project;
-
-  @override
-  Widget build(BuildContext context) =>
-      BlocBuilder<WorkspaceCubit, WorkspaceState>(
-        builder: (context, state) {
-          if (state is! WorkspaceLoaded ||
-              state.effectiveSelectedIds.length < 2) {
-            return const SizedBox.shrink();
-          }
-          final workspace = state.workspaces
-              .where((w) => w.id == project.workspaceId)
-              .firstOrNull;
-          if (workspace == null) return const SizedBox.shrink();
-          final name = workspace.name.trim().isEmpty
-              ? tr(context, 'Без названия')
-              : workspace.name;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Tooltip(
-              message: name,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 5,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(
-                        int.tryParse(
-                              (workspace.color ?? '').replaceFirst('#', ''),
-                              radix: 16,
-                            )?.toUnsigned(32) ??
-                            0x6D5FE0,
-                      ).withAlpha(255),
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      name,
-                      key: Key('project-workspace-${project.id}'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
-                        fontSize: 10,
-                        height: 1.3,
-                        fontWeight: FontWeight.w500,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
 }
 
 class _ProjectQuickActions extends StatelessWidget {
@@ -1140,7 +1144,7 @@ class _ProjectQuickActions extends StatelessWidget {
       (
         id: 'edit',
         label: 'Редактировать проект',
-        icon: LucideIcons.pencil,
+        icon: LucideIcons.ellipsis,
         run: () async {
           final cubit = context.read<ProjectsCubit>();
           await context.push('/manage/projects/${project.id}');
@@ -1263,14 +1267,14 @@ class _ProjectHeader extends StatelessWidget {
     required this.child,
     this.background,
     this.folderTab = false,
-    this.tintStrength = .74,
+    this.fadeCoverForText = false,
   });
 
   final String? url;
   final Widget child;
   final Color? background;
   final bool folderTab;
-  final double tintStrength;
+  final bool fadeCoverForText;
 
   @override
   Widget build(BuildContext context) {
@@ -1289,10 +1293,49 @@ class _ProjectHeader extends StatelessWidget {
             color: color ?? colors.surfaceContainerLow,
             child: ProjectCoverImage(
               url: coverUrl,
-              tint: colors.surface.withValues(alpha: tintStrength),
+              tint: fadeCoverForText
+                  ? null
+                  : colors.surface.withValues(alpha: .74),
             ),
           ),
         ),
+        if (fadeCoverForText) ...[
+          if (!MediaQuery.highContrastOf(context))
+            Positioned.fill(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: FractionallySizedBox(
+                  widthFactor: 1,
+                  heightFactor: .56,
+                  child: ClipRect(
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      AppColors.ink.withValues(alpha: .22),
+                      AppColors.ink.withValues(alpha: .82),
+                      AppColors.ink.withValues(alpha: .92),
+                    ],
+                    stops: const [0, .28, .55, 1],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
         Padding(
           padding: EdgeInsets.only(top: folderTab ? 10 : 0),
           child: child,
@@ -1349,31 +1392,11 @@ class _CompactProjectRow extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? cover.ink.withValues(alpha: .18)
-                            : Colors.white.withValues(alpha: .82),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        LucideIcons.folder,
-                        size: 18,
-                        color: isDark
-                            ? Color.lerp(cover.ink, Colors.white, .4)!
-                            : cover.ink,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _ProjectWorkspaceLabel(project: project),
                           Text(
                             project.name.trim().isEmpty
                                 ? tr(context, 'Без названия')

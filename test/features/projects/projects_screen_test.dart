@@ -1,4 +1,6 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:jospar/features/projects/presentation/widgets/project_cover_image.dart';
+import 'package:jospar/core/widgets/app_navigation_glass.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
 import 'package:jospar/features/profile/presentation/cubit/profile_cubit.dart';
@@ -90,7 +92,7 @@ class _Workspace extends Cubit<WorkspaceState> implements WorkspaceCubit {
 
 void main() {
   testWidgets(
-    'workspace labels and full-width project covers appear in the list and grid',
+    'project covers stay behind readable text with workspace labels hidden',
     (tester) async {
       GoogleFonts.config.allowRuntimeFetching = false;
       tester.view.physicalSize = const Size(390, 844);
@@ -111,6 +113,7 @@ void main() {
             ),
             projects.state.projects.last.copyWith(workspaceId: 'other'),
           ],
+          projectTaskProgress: {'1': 25, '2': 100},
         ),
       );
       final single = workspace.state as WorkspaceLoaded;
@@ -129,7 +132,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('project-workspace-1')), findsNothing);
+      expect(find.byKey(const Key('projects-workspace-w')), findsNothing);
       workspace.emit(
         single.copyWith(
           workspaces: [
@@ -146,27 +149,46 @@ void main() {
       for (final view in ['projects-list-view', 'projects-card-view']) {
         await tester.tap(find.byKey(Key(view)));
         await tester.pumpAndSettle();
-        final first = find.byKey(const Key('project-workspace-1'));
-        final second = find.byKey(const Key('project-workspace-2'));
-        expect(tester.widget<Text>(first).data, 'Цифровизация');
+        final firstGroup = find.byKey(const Key('projects-workspace-w'));
+        final secondGroup = find.byKey(const Key('projects-workspace-other'));
+        expect(firstGroup, findsOneWidget);
+        expect(secondGroup, findsOneWidget);
         expect(
-          tester.widget<Text>(second).data,
-          'Другой workspace с длинным названием',
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const Key('project-row-1')),
-            matching: first,
-          ),
+          find.descendant(of: firstGroup, matching: find.text('Цифровизация')),
           findsOneWidget,
         );
         expect(
-          find.descendant(
-            of: find.byKey(const Key('project-row-2')),
-            matching: second,
-          ),
-          findsOneWidget,
+          tester.getTopLeft(find.text('Орбита')).dy,
+          lessThan(tester.getTopLeft(secondGroup).dy),
         );
+        await tester.tap(firstGroup);
+        await tester.pumpAndSettle();
+        expect(find.text('Орбита'), findsNothing);
+        expect(find.text('Ботаника'), findsOneWidget);
+        await tester.tap(firstGroup);
+        await tester.pumpAndSettle();
+        final switcher = find.byKey(const Key('projects-view-glass'));
+        final selectedView = find.byKey(Key(view));
+        final selection = find.byKey(const Key('projects-view-selection'));
+        expect(tester.widget<AppNavigationGlass>(switcher).capsule, isTrue);
+        expect(tester.getSize(switcher), const Size(84, 42));
+        expect(tester.widget<IconButton>(selectedView).isSelected, isTrue);
+        expect(
+          tester.getCenter(selection).dx,
+          tester.getCenter(selectedView).dx,
+        );
+        expect(find.byIcon(LucideIcons.folder), findsNothing);
+        final edit = find.byTooltip('Редактировать проект');
+        expect(edit, findsWidgets);
+        expect(
+          find.descendant(
+            of: edit,
+            matching: find.byIcon(LucideIcons.ellipsis),
+          ),
+          findsWidgets,
+        );
+        expect(find.byKey(const Key('project-workspace-1')), findsNothing);
+        expect(find.byKey(const Key('project-workspace-2')), findsNothing);
         final firstRow = find.byKey(const Key('project-row-1'));
         final cover = find.descendant(
           of: firstRow,
@@ -176,29 +198,94 @@ void main() {
         expect(tester.getSize(cover).width, tester.getSize(firstRow).width);
         expect(tester.getTopLeft(cover).dy, tester.getTopLeft(firstRow).dy);
         expect(
+          tester.getBottomLeft(cover).dy,
+          greaterThan(tester.getBottomLeft(find.text('Орбита')).dy),
+        );
+        final secondRow = find.byKey(const Key('project-row-2'));
+        final projectSurface = find.descendant(
+          of: secondRow,
+          matching: find.byType(ColoredBox),
+        );
+        expect(
+          tester
+              .getRect(projectSurface.first)
+              .contains(tester.getCenter(find.text('Ботаника'))),
+          isTrue,
+        );
+        expect(
+          tester.widget<ColoredBox>(projectSurface.first).color,
+          isNot(Colors.white),
+        );
+        expect(
           find.descendant(
             of: find.byKey(const Key('project-row-2')),
             matching: find.byType(ProjectCoverImage),
           ),
           findsNothing,
         );
+        final progress = find.descendant(
+          of: firstRow,
+          matching: find.byType(LinearProgressIndicator),
+        );
+        expect(tester.widget<LinearProgressIndicator>(progress).value, .25);
         expect(
-          find.descendant(
+          find.descendant(of: firstRow, matching: find.text('25%')),
+          findsOneWidget,
+        );
+        if (view == 'projects-card-view') {
+          final blur = find.descendant(
             of: firstRow,
-            matching: find.byType(LinearProgressIndicator),
-          ),
-          findsNothing,
-        );
-        expect(
-          tester.getTopLeft(first).dy,
-          lessThan(tester.getTopLeft(find.text('Орбита')).dy),
-        );
+            matching: find.byType(BackdropFilter),
+          );
+          expect(blur, findsOneWidget);
+          final title = find.text('Орбита');
+          final percentage = find.descendant(
+            of: firstRow,
+            matching: find.text('25%'),
+          );
+          expect(tester.widget<Text>(title).style!.color, Colors.white);
+          expect(tester.widget<Text>(percentage).style!.color, Colors.white);
+          expect(
+            tester.getTopLeft(blur).dy,
+            greaterThan(tester.getTopLeft(cover).dy),
+          );
+          expect(
+            tester.getRect(blur).contains(tester.getCenter(percentage)),
+            isTrue,
+          );
+          final fade = find.descendant(
+            of: firstRow,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is DecoratedBox &&
+                  widget.decoration is BoxDecoration &&
+                  (widget.decoration as BoxDecoration).gradient
+                      is LinearGradient,
+            ),
+          );
+          expect(fade, findsOneWidget);
+          expect(
+            tester
+                .getRect(fade)
+                .contains(tester.getCenter(find.text('Орбита'))),
+            isTrue,
+          );
+        }
         expect(tester.takeException(), isNull);
       }
+      await tester.tap(find.byKey(const Key('projects-workspace-other')));
+      await tester.pumpAndSettle();
+      expect(find.text('Ботаника'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'Ботаника');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('project-row-2')), findsOneWidget);
+      expect(find.byKey(const Key('projects-workspace-w')), findsNothing);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
       workspace.emit(single);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('project-workspace-1')), findsNothing);
-      expect(find.byKey(const Key('project-workspace-2')), findsNothing);
+      expect(find.byKey(const Key('projects-workspace-w')), findsNothing);
+      expect(find.byKey(const Key('projects-workspace-other')), findsNothing);
     },
   );
 

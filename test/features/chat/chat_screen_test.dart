@@ -39,6 +39,87 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'channel creation uses the chosen workspace and clears a foreign parent',
+    (tester) async {
+      final unscoped = _FakeChatRepository();
+      final scoped = _FakeChatRepository();
+      final opened = <String>[];
+      final cubit = ChatCubit(
+        unscoped,
+        openWorkspaceChat: (id) {
+          opened.add(id);
+          return (scoped, () async {});
+        },
+      );
+      final workspace = _Workspace();
+      addTearDown(cubit.close);
+      addTearDown(workspace.close);
+      await cubit.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MultiBlocProvider(
+            providers: [
+              BlocProvider<ChatCubit>.value(value: cubit),
+              BlocProvider<WorkspaceCubit>.value(value: workspace),
+              BlocProvider<ProfileCubit>(create: (_) => _Profile()),
+            ],
+            child: const ChatScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Добавить канал'));
+      await tester.pumpAndSettle();
+      final workspaceField = find.byKey(const Key('channel-workspace-field'));
+      final submit = find.byKey(const Key('create-channel-button'));
+      await tester.enterText(
+        find.byKey(const Key('channel-name-field')),
+        'Новости',
+      );
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+
+      await tester.tap(workspaceField);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Цифровизация').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('channel-parent-w')));
+      await tester.pumpAndSettle();
+      expect(find.text('# Команда продаж'), findsNothing);
+      expect(find.text('# Дизайн продукта'), findsNothing);
+      await tester.tap(find.text('# общий').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(workspaceField);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text('Отдел проектирования и разработки продуктов').last,
+      );
+      await tester.pumpAndSettle();
+      final parent = find.byKey(const ValueKey('channel-parent-w2'));
+      expect(
+        find.descendant(of: parent, matching: find.text('Без вложенности')),
+        findsOneWidget,
+      );
+      final createdState = cubit.stream.firstWhere(
+        (state) =>
+            state is ChatLoaded &&
+            state.conversations.any((item) => item.id == 'created'),
+      );
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+
+      expect(opened, ['w2']);
+      expect(unscoped.created, isEmpty);
+      expect(scoped.created, [('Новости', null)]);
+      final created = (await createdState as ChatLoaded).conversations
+          .singleWhere((item) => item.id == 'created');
+      expect(created.workspaceId, 'w2');
+      expect(find.byKey(const Key('channel-workspace-field')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('renders Telegram-style folders and filters conversations', (
     tester,
   ) async {
@@ -283,17 +364,21 @@ class _Workspace extends Cubit<WorkspaceState> implements WorkspaceCubit {
 }
 
 class _FakeChatRepository implements ChatRepository {
+  final created = <(String, String?)>[];
   @override
   Future<ChatConversationModel> createChannel({
     required String name,
     String? parentId,
-  }) async => ChatConversationModel(
-    id: 'created',
-    threadId: 'created',
-    title: name,
-    isChannel: true,
-    parentId: parentId,
-  );
+  }) async {
+    created.add((name, parentId));
+    return ChatConversationModel(
+      id: 'created',
+      threadId: 'created',
+      title: name,
+      isChannel: true,
+      parentId: parentId,
+    );
+  }
 
   @override
   Future<List<ChatConversationModel>> getConversations() async => const [

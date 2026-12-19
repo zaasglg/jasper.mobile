@@ -1,5 +1,6 @@
 import 'package:jospar/core/localization/app_translations.dart';
 import '../../../../core/theme/app_icon_sizes.dart';
+import '../../../../core/widgets/app_composer_surface.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -20,7 +21,16 @@ class FileAttachmentSheet extends StatefulWidget {
 
 class _FileAttachmentSheetState extends State<FileAttachmentSheet> {
   late final List<PlatformFile> _pending = [...widget.files];
+  final _caption = TextEditingController();
+  bool _captionSent = false;
   bool _sending = false;
+
+  @override
+  void dispose() {
+    _caption.dispose();
+    super.dispose();
+  }
+
   String? _error;
   Future<void> _send() async {
     if (_sending) return;
@@ -38,7 +48,9 @@ class _FileAttachmentSheetState extends State<FileAttachmentSheet> {
           );
         }
         final bytes = await ChatMediaPayload.readBytes(file.readAsByteStream());
-        final text = ChatMediaPayload.fileText(file.name, bytes.length);
+        final label = ChatMediaPayload.fileText(file.name, bytes.length);
+        final caption = _captionSent ? '' : _caption.text.trim();
+        final text = caption.isEmpty ? label : '$caption\n\n$label';
         final url = ChatMediaPayload.dataUrl(file.name, bytes);
         if (!mounted) return;
         if (!await widget.onSend(text, url)) {
@@ -51,7 +63,10 @@ class _FileAttachmentSheetState extends State<FileAttachmentSheet> {
           return;
         }
         if (!mounted) return;
-        setState(() => _pending.removeAt(0));
+        setState(() {
+          _captionSent = true;
+          _pending.removeAt(0);
+        });
       }
       if (mounted) Navigator.pop(context);
     } on FormatException catch (error) {
@@ -72,7 +87,7 @@ class _FileAttachmentSheetState extends State<FileAttachmentSheet> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_sending,
     child: SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           20,
           12,
@@ -108,6 +123,7 @@ class _FileAttachmentSheetState extends State<FileAttachmentSheet> {
               ),
               child: ListView(
                 shrinkWrap: true,
+                primary: false,
                 children: _pending
                     .map(
                       (file) => ListTile(
@@ -140,6 +156,31 @@ class _FileAttachmentSheetState extends State<FileAttachmentSheet> {
                     .toList(),
               ),
             ),
+            if (!_captionSent) ...[
+              const SizedBox(height: 12),
+              AppComposerSurface(
+                child: TextField(
+                  key: const Key('attachment-caption'),
+                  controller: _caption,
+                  readOnly: _sending,
+                  minLines: 1,
+                  maxLines: 4,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    hintText: tr(context, 'Добавить комментарий к файлу…'),
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),

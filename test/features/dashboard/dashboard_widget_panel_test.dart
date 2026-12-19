@@ -1,3 +1,4 @@
+import 'package:jospar/features/dashboard/presentation/widgets/dashboard_task_map.dart';
 import 'package:jospar/features/dashboard/presentation/widgets/dashboard_team_widget.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
 import 'package:jospar/features/dashboard/domain/entities/dashboard_widget_options.dart';
@@ -25,6 +26,41 @@ void main() {
     start: null,
     end: null,
   );
+  testWidgets('map scopes tasks and groups shared coordinates', (tester) async {
+    final cubit = DashboardLayoutCubit(_MapData());
+    addTearDown(cubit.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlocProvider.value(
+            value: cubit,
+            child: DashboardWidgetPanel(
+              slot: const DashboardWidgetSlot(
+                id: 'task-map',
+                instanceId: 'task-map',
+                options: DashboardWidgetOptions(projectIds: ['p']),
+              ),
+              projects: [
+                project,
+                project.copyWith(id: 'other'),
+              ],
+              workspaceId: 'w',
+              userId: 'u',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('На карте: 2 · Без координат: 1'), findsOneWidget);
+    final map = tester.widget<DashboardTaskMap>(find.byType(DashboardTaskMap));
+    expect(map.tasks, [('first', '2 · Адрес', 0.0, 76.0)]);
+    map.onOpenTask!('first');
+    await tester.pumpAndSettle();
+    expect(find.text('Первая задача'), findsOneWidget);
+    expect(find.text('Вторая задача'), findsOneWidget);
+  });
+
   testWidgets('team count stays beside its title when collapsed', (
     tester,
   ) async {
@@ -654,4 +690,37 @@ class _Data extends FakeDashboardRepository {
         ],
         _ => [],
       };
+}
+
+class _MapData extends FakeDashboardRepository {
+  @override
+  Future<List<Map<String, dynamic>>> tasks(
+    String workspaceId,
+    List<String> projectIds,
+  ) async {
+    const detail = {
+      'location': {'address': 'Адрес', 'latitude': 0, 'longitude': 76},
+    };
+    return [
+      {
+        'id': 'first',
+        'projectId': 'p',
+        'title': 'Первая задача',
+        'detail': detail,
+      },
+      {
+        'id': 'second',
+        'projectId': 'p',
+        'title': 'Вторая задача',
+        'detail': detail,
+      },
+      {'id': 'missing', 'projectId': 'p', 'title': 'Без адреса'},
+      {
+        'id': 'foreign',
+        'projectId': 'other',
+        'title': 'Другой проект',
+        'detail': detail,
+      },
+    ];
+  }
 }

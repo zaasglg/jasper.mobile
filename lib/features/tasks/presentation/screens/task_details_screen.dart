@@ -56,6 +56,7 @@ import '../widgets/task_files_section.dart';
 import '../widgets/task_attachment_picker.dart';
 import '../widgets/task_extras_sheet.dart';
 import '../../../../core/widgets/app_action_menu.dart';
+import '../../../../core/widgets/app_navigation_glass.dart';
 import '../../../../core/theme/app_icon_sizes.dart';
 import '../widgets/task_details_skeleton.dart';
 import '../../../../core/utils/html_text.dart';
@@ -75,11 +76,6 @@ import '../cubit/task_details_state.dart';
 import '../widgets/task_assignees_editor.dart';
 import '../widgets/task_timing_panel.dart';
 import '../widgets/task_checklists_editor.dart';
-
-Color _taskPageBackground(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? AppColors.of(context).chatCanvas
-    : const Color(0xFFF2F2F7);
 
 Color _taskToolbarBackground(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
@@ -550,7 +546,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             preferredSize: const Size.fromHeight(kToolbarHeight),
             child: AppBar(
               primary: false,
-              backgroundColor: _taskPageBackground(
+              backgroundColor: AppNavigationGlass.pageBackground(
                 context,
               ).withValues(alpha: MediaQuery.highContrastOf(context) ? 1 : .95),
               surfaceTintColor: Colors.transparent,
@@ -561,7 +557,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
               leading: ModalRoute.of(context)?.canPop != true
                   ? null
                   : Center(
-                      child: _TaskNavigationGlass(
+                      child: AppNavigationGlass(
                         child: SizedBox.square(
                           dimension: 44,
                           child: IconButton(
@@ -572,7 +568,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                         ),
                       ),
                     ),
-              title: _TaskNavigationGlass(
+              title: AppNavigationGlass(
                 capsule: true,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -596,7 +592,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                 SizedBox(
                   width: 64,
                   child: Center(
-                    child: _TaskNavigationGlass(
+                    child: AppNavigationGlass(
                       child: SizedBox.square(
                         dimension: 44,
                         child: IconButton(
@@ -619,7 +615,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
           ),
         );
         final details = Scaffold(
-          backgroundColor: _taskPageBackground(context),
+          backgroundColor: AppNavigationGlass.pageBackground(context),
           body: _body(context, state, task, header),
         );
         return PopScope(
@@ -1203,37 +1199,6 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       _commentController.clear();
       setState(() => _commentFiles.clear());
     }
-  }
-}
-
-class _TaskNavigationGlass extends StatelessWidget {
-  const _TaskNavigationGlass({required this.child, this.capsule = false});
-
-  final Widget child;
-  final bool capsule;
-
-  @override
-  Widget build(BuildContext context) {
-    final highContrast = MediaQuery.highContrastOf(context);
-    final colors = Theme.of(context).colorScheme;
-    if (defaultTargetPlatform == TargetPlatform.iOS && !highContrast) {
-      return LiquidGlassContainer(
-        shape: capsule
-            ? const LiquidGlassShape.rect(cornerRadius: 18)
-            : const LiquidGlassShape.circle(),
-        child: child,
-      );
-    }
-    return Material(
-      color: _taskToolbarBackground(context),
-      shape: StadiumBorder(
-        side: highContrast
-            ? BorderSide(color: colors.outline)
-            : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: child,
-    );
   }
 }
 
@@ -3399,8 +3364,10 @@ class _TimingEditorState extends State<_TimingEditor> {
   @override
   void initState() {
     super.initState();
-    _hours = TextEditingController(text: '${widget.minutes ~/ 60}');
-    _minutes = TextEditingController(text: '${widget.minutes % 60}');
+    final hours = widget.minutes ~/ 60;
+    final minutes = widget.minutes % 60;
+    _hours = TextEditingController(text: hours == 0 ? '' : '$hours');
+    _minutes = TextEditingController(text: minutes == 0 ? '' : '$minutes');
   }
 
   @override

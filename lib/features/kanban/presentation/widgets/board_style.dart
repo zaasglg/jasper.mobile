@@ -21,10 +21,16 @@ abstract final class BoardStyle {
       ? Theme.of(context).colorScheme.surface
       : canvas;
 
-  static Color listBackground(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-      ? Theme.of(context).colorScheme.surfaceContainerHigh
-      : column;
+  static Color columnBackground(BuildContext context, Color? color) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    if (color == null) {
+      return dark ? theme.colorScheme.surfaceContainerHigh : column;
+    }
+    // Same surface colors and sRGB mix as the web board.
+    final surface = dark ? const Color(0xFF222222) : const Color(0xFFF7F7F5);
+    return Color.alphaBlend(color.withValues(alpha: color.a * .25), surface);
+  }
 
   static Color badgeBackground(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark

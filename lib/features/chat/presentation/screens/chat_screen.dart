@@ -8,7 +8,7 @@ import '../../domain/repositories/channel_image_repository.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../widgets/conversation_menu.dart';
 import '../widgets/messenger_refresh_lifecycle.dart';
-import '../../../../core/widgets/app_composer_surface.dart';
+import '../../../../core/widgets/app_collapsible_group_header.dart';
 import '../../../../core/widgets/app_form_surface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -22,6 +22,7 @@ import '../../data/models/chat_conversation_model.dart';
 import '../../data/models/chat_message_model.dart';
 import '../cubit/chat_cubit.dart';
 import '../../../dashboard/presentation/widgets/dashboard_app_bar.dart';
+import '../../../workspaces/domain/entities/workspace_model.dart';
 import '../../../workspaces/presentation/cubit/workspace_cubit.dart';
 import '../../../workspaces/presentation/cubit/workspace_state.dart';
 
@@ -488,6 +489,11 @@ class _ChatScreenState extends State<ChatScreen>
     return null;
   }
 
+  void _openConversation(ChatConversationModel item) {
+    final uri = Uri(path: '/messenger/${Uri.encodeComponent(item.id)}');
+    context.push(uri.toString(), extra: item);
+  }
+
   int _channelDepth(
     ChatConversationModel item,
     Map<String, ChatConversationModel> channels,
@@ -500,11 +506,6 @@ class _ChatScreenState extends State<ChatScreen>
       parent = channels[parent.parentId];
     }
     return depth;
-  }
-
-  void _openConversation(ChatConversationModel item) {
-    final uri = Uri(path: '/messenger/${Uri.encodeComponent(item.id)}');
-    context.push(uri.toString(), extra: item);
   }
 
   List<ChatConversationModel> _orderedChannels(
@@ -520,7 +521,7 @@ class _ChatScreenState extends State<ChatScreen>
     void append(ChatConversationModel item, bool visible) {
       if (!visited.add(item.id)) return;
       if (visible) result.add(item);
-      final showChildren = visible && (_expandedChannels.contains(item.id));
+      final showChildren = visible && _expandedChannels.contains(item.id);
       for (final child in byParent[item.id] ?? <ChatConversationModel>[]) {
         append(child, showChildren);
       }
@@ -540,11 +541,29 @@ class _ChatScreenState extends State<ChatScreen>
 
   Future<void> _showCreateChannel(List<ChatConversationModel> channels) async {
     final cubit = context.read<ChatCubit>();
+    final workspaceState = context.read<WorkspaceCubit?>()?.state;
+    final workspaces = [
+      if (workspaceState is WorkspaceLoaded)
+        for (final workspace in workspaceState.workspaces)
+          if (workspaceState.effectiveSelectedIds.contains(workspace.id))
+            workspace,
+    ];
+    final channelsById = {for (final channel in channels) channel.id: channel};
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (_) => _CreateChannelSheet(channels: channels, cubit: cubit),
+      useSafeArea: true,
+      builder: (_) => _CreateChannelSheet(
+        channels: [
+          for (final channel in channels)
+            channel.copyWith(
+              workspaceId: _channelWorkspace(channel, channelsById),
+            ),
+        ],
+        workspaces: workspaces,
+        cubit: cubit,
+      ),
     );
     if (created == true && mounted) {
       _pages.jumpToPage(_ChatFolder.all.index);
@@ -627,63 +646,11 @@ class _ConversationGroupHeader extends StatelessWidget {
     if (nested) {
       return Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
-        child: AppComposerSurface(
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(24),
-            child: Semantics(
-              button: true,
-              expanded: expanded,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(24),
-                onTap: onToggle,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 14, 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: colors.onSurface,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '$count',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        AnimatedRotation(
-                          turns: expanded ? 0.25 : 0,
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 160),
-                          curve: Curves.easeOut,
-                          child: Icon(
-                            LucideIcons.chevronRight,
-                            size: 16,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        child: AppCollapsibleGroupHeader(
+          title: title,
+          count: count,
+          expanded: expanded,
+          onToggle: onToggle,
         ),
       );
     }
@@ -1141,7 +1108,12 @@ class _LoadError extends StatelessWidget {
 }
 
 class _CreateChannelSheet extends StatefulWidget {
-  const _CreateChannelSheet({required this.channels, required this.cubit});
+  const _CreateChannelSheet({
+    required this.channels,
+    required this.workspaces,
+    required this.cubit,
+  });
+  final List<WorkspaceModel> workspaces;
   final List<ChatConversationModel> channels;
   final ChatCubit cubit;
   @override
@@ -1150,8 +1122,22 @@ class _CreateChannelSheet extends StatefulWidget {
 
 class _CreateChannelSheetState extends State<_CreateChannelSheet> {
   final _controller = TextEditingController();
+  late String? _workspaceId = widget.workspaces.length == 1
+      ? widget.workspaces.single.id
+      : null;
   String? _parentId;
   bool _saving = false;
+  bool get _needsWorkspace =>
+      widget.workspaces.length > 1 && _workspaceId == null;
+
+  List<ChatConversationModel> get _parents => widget.channels
+      .where((channel) {
+        if (channel.parentId != null) return false;
+        if (widget.workspaces.isEmpty) return true;
+        return channel.workspaceId == _workspaceId && !_needsWorkspace ||
+            widget.workspaces.length == 1 && channel.workspaceId == null;
+      })
+      .toList(growable: false);
   @override
   void dispose() {
     _controller.dispose();
@@ -1159,11 +1145,12 @@ class _CreateChannelSheetState extends State<_CreateChannelSheet> {
   }
 
   Future<void> _submit() async {
-    if (_saving) return;
+    if (_saving || _needsWorkspace) return;
     setState(() => _saving = true);
     final success = await widget.cubit.createChannel(
       _controller.text,
       parentId: _parentId,
+      workspaceId: _workspaceId,
     );
     if (!mounted) return;
     if (success) {
@@ -1181,71 +1168,107 @@ class _CreateChannelSheetState extends State<_CreateChannelSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      20,
-      16,
-      20,
-      MediaQuery.viewInsetsOf(context).bottom + 20,
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          tr(context, 'Новый канал'),
-          style: GoogleFonts.inter(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 16),
-        AppFormField(
-          label: tr(context, 'Название канала'),
-          child: TextField(
-            key: const Key('channel-name-field'),
-            controller: _controller,
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: tr(context, 'Название канала'),
-              prefixText: '# ',
+  Widget build(BuildContext context) {
+    final parents = _parents;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            tr(context, 'Новый канал'),
+            style: GoogleFonts.inter(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
-        ),
-        if (widget.channels.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           AppFormField(
-            label: tr(context, 'Родительский канал'),
-            child: DropdownButtonFormField<String?>(
-              isExpanded: true,
-              initialValue: _parentId,
+            label: tr(context, 'Название канала'),
+            child: TextField(
+              key: const Key('channel-name-field'),
+              controller: _controller,
+              autofocus: true,
               decoration: InputDecoration(
-                hintText: tr(context, 'Родительский канал'),
+                hintText: tr(context, 'Название канала'),
+                prefixText: '# ',
               ),
-              items: [
-                DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text(tr(context, 'Без вложенности')),
-                ),
-                ...widget.channels.map(
-                  (channel) => DropdownMenuItem<String?>(
-                    value: channel.id,
-                    child: Text('# ${channel.title}'),
-                  ),
-                ),
-              ],
-              onChanged: (value) => setState(() => _parentId = value),
             ),
+          ),
+          if (widget.workspaces.length > 1) ...[
+            const SizedBox(height: 12),
+            AppFormField(
+              label: tr(context, 'Рабочее пространство'),
+              child: DropdownButtonFormField<String>(
+                key: const Key('channel-workspace-field'),
+                isExpanded: true,
+                initialValue: _workspaceId,
+                hint: Text(tr(context, 'Выберите воркспейс…')),
+                items: [
+                  for (final workspace in widget.workspaces)
+                    DropdownMenuItem(
+                      value: workspace.id,
+                      child: Text(
+                        workspace.name,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() {
+                        _workspaceId = value;
+                        _parentId = null;
+                      }),
+              ),
+            ),
+          ],
+          if (parents.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            AppFormField(
+              label: tr(context, 'Родительский канал'),
+              child: DropdownButtonFormField<String?>(
+                key: ValueKey('channel-parent-$_workspaceId'),
+                isExpanded: true,
+                initialValue: _parentId,
+                decoration: InputDecoration(
+                  hintText: tr(context, 'Родительский канал'),
+                ),
+                items: [
+                  DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text(tr(context, 'Без вложенности')),
+                  ),
+                  for (final channel in parents)
+                    DropdownMenuItem<String?>(
+                      value: channel.id,
+                      child: Text(
+                        '# ${channel.title}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() => _parentId = value),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const Key('create-channel-button'),
+            onPressed: _saving || _needsWorkspace ? null : _submit,
+            child: Text(tr(context, 'Создать канал')),
           ),
         ],
-        const SizedBox(height: 16),
-        FilledButton(
-          key: const Key('create-channel-button'),
-          onPressed: _saving ? null : _submit,
-          child: Text(tr(context, 'Создать канал')),
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }

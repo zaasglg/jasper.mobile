@@ -188,13 +188,26 @@ class ChatCubit extends Cubit<ChatState> {
     }
   }
 
-  Future<bool> createChannel(String name, {String? parentId}) async {
+  Future<bool> createChannel(
+    String name, {
+    String? parentId,
+    String? workspaceId,
+  }) async {
     final current = state;
     if (current is! ChatLoaded || current.isCreating || name.trim().isEmpty) {
       return false;
     }
-    _revision++;
-    final revision = _revision;
+    final parentWorkspace = current.conversations
+        .where((channel) => channel.isChannel && channel.id == parentId)
+        .firstOrNull
+        ?.workspaceId;
+    if (workspaceId != null &&
+        (_openWorkspaceChat == null ||
+            parentWorkspace != null && parentWorkspace != workspaceId)) {
+      return false;
+    }
+    final targetWorkspace = workspaceId ?? parentWorkspace;
+    final revision = ++_revision;
     emit(
       ChatLoaded(
         current.conversations,
@@ -203,17 +216,11 @@ class ChatCubit extends Cubit<ChatState> {
         archiveError: current.archiveError,
       ),
     );
-    String? parentWorkspace;
-    for (final channel in current.conversations) {
-      if (channel.isChannel && channel.id == parentId) {
-        parentWorkspace = channel.workspaceId;
-        break;
-      }
-    }
-    final scoped = parentWorkspace == null
-        ? null
-        : _openWorkspaceChat?.call(parentWorkspace);
+    (ChatRepository, Future<void> Function())? scoped;
     try {
+      if (targetWorkspace != null) {
+        scoped = _openWorkspaceChat?.call(targetWorkspace);
+      }
       final channel = await (scoped?.$1 ?? _repository).createChannel(
         name: name,
         parentId: parentId,
@@ -221,7 +228,12 @@ class ChatCubit extends Cubit<ChatState> {
       if (isClosed || revision != _revision) return false;
       emit(
         ChatLoaded(
-          [...current.conversations, channel],
+          [
+            ...current.conversations,
+            channel.workspaceId == null && targetWorkspace != null
+                ? channel.copyWith(workspaceId: targetWorkspace)
+                : channel,
+          ],
           archived: current.archived,
           archiveError: current.archiveError,
         ),

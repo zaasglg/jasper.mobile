@@ -66,6 +66,33 @@ DashboardLayout fixture() => parseLayout({
   },
 });
 void main() {
+  test('map can be added to a saved layout without a map slot', () async {
+    final repository = FakeDashboardRepository();
+    repository.value = repository.value.copyWith(
+      widgets: repository.value.widgets
+          .where((slot) => slot.id != 'task-map')
+          .toList(),
+    );
+    final cubit = DashboardLayoutCubit(repository);
+    addTearDown(cubit.close);
+    await cubit.configure('u', 'w');
+    cubit.enterEdit();
+    cubit.add('task-map');
+    expect(
+      cubit.state.draft!.widgets
+          .singleWhere((slot) => slot.id == 'task-map')
+          .visible,
+      isTrue,
+    );
+    expect(await cubit.save(), isTrue);
+    expect(
+      repository.value.widgets
+          .singleWhere((slot) => slot.id == 'task-map')
+          .visible,
+      isTrue,
+    );
+  });
+
   test('empty dashboard config uses defaults', () {
     final defaults = DashboardLayout.defaults();
     for (final value in <dynamic>[
@@ -172,6 +199,7 @@ void main() {
         'team',
         'calendar',
         'resource',
+        'task-map',
       ]);
       final layout = fixture();
       expect(layout.ordered.first.instanceId, 'resource-custom');

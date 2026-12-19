@@ -5,6 +5,7 @@ import 'package:jospar/features/collaboration/domain/project_participants_reposi
 import 'package:jospar/features/tasks/presentation/widgets/task_dates_sheet.dart';
 import 'package:jospar/features/projects/domain/entities/project_model.dart';
 import 'package:jospar/features/projects/domain/entities/project_task_model.dart';
+import 'package:jospar/features/projects/domain/entities/project_task_detail_snapshot.dart';
 import 'package:jospar/features/projects/domain/entities/task_epic_model.dart';
 import 'package:jospar/features/tasks/domain/entities/task_label_model.dart';
 import 'package:jospar/features/kanban/presentation/widgets/task_card.dart';
@@ -128,6 +129,51 @@ KanbanRepositoryImpl _repository(_Adapter adapter) => KanbanRepositoryImpl(
 );
 
 void main() {
+  testWidgets('timing stays on the card outside its action menu', (
+    tester,
+  ) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskCard(
+            boardStyle: true,
+            task: const ProjectTaskModel(
+              id: 'task',
+              projectId: 'project',
+              status: 'TODO',
+              detail: ProjectTaskDetailSnapshot(
+                unknownDetailFields: {'estimateMinutes': 60},
+              ),
+            ),
+            onAction: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('60 мин'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('task-actions-task')));
+    await tester.pumpAndSettle();
+
+    final menu = find.ancestor(
+      of: find.text('Редактировать'),
+      matching: find.byType(BottomSheet),
+    );
+    expect(menu, findsOneWidget);
+    expect(
+      find.descendant(of: menu, matching: find.textContaining('Тайминг')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: menu, matching: find.text('60 мин')),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(find.text('60 мин'), findsOneWidget);
+  });
+
   testWidgets('card menu names the available subscription action', (
     tester,
   ) async {

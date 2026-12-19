@@ -126,6 +126,7 @@ Future<void> showDashboardWidgetSettings(
           : []);
   final selected = original.map((e) => e.toString()).toSet();
   final canFilter = [
+    'task-map',
     'kpi-group',
     'tasks-summary',
     'team',

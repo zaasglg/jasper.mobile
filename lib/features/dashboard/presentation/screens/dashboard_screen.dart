@@ -199,62 +199,58 @@ class _DashboardView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (!state.editing)
-                  BlocBuilder<ProfileCubit, ProfileState>(
-                    buildWhen: (previous, current) => current is ProfileLoaded,
-                    builder: (context, profile) => DashboardWelcomeHeader(
-                      onEdit:
-                          state.layout == null ||
-                              state.loading ||
-                              state.editing ||
-                              state.saving ||
-                              state.readOnly
-                          ? null
-                          : cubit.enterEdit,
-                      onCreate: state.saving
-                          ? null
-                          : () async {
-                              final uri = Uri(
-                                path: '/tasks/new',
-                                queryParameters: state.workspaceId.isEmpty
-                                    ? null
-                                    : {'workspaceId': state.workspaceId},
-                              );
-                              final created = await context
-                                  .push<TaskCreationResult>(uri.toString());
-                              if (!context.mounted || created == null) return;
-                              cubit.refreshContent();
-                              context.read<MyTasksCubit>().refresh();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                appSnackBar(
-                                  context: context,
-                                  tone: created.orderWarning
-                                      ? AppSnackBarTone.info
-                                      : AppSnackBarTone.success,
-                                  content: Text(
-                                    created.orderWarning
-                                        ? tr(
-                                            context,
-                                            'Задача создана. Не удалось обновить её порядок в колонке',
-                                          )
-                                        : tr(context, 'Задача создана'),
-                                  ),
+                  DashboardWelcomeHeader(
+                    quote:
+                        state.workspaceId.isNotEmpty &&
+                            sl.isRegistered<DailyQuoteRepository>()
+                        ? DashboardDailyQuote(
+                            key: ValueKey(
+                              'quote-${state.userId}-${state.workspaceId}',
+                            ),
+                            repository: sl<DailyQuoteRepository>(),
+                            workspaceId: state.workspaceId,
+                            padding: EdgeInsets.zero,
+                          )
+                        : const SizedBox.shrink(),
+                    onEdit:
+                        state.layout == null ||
+                            state.loading ||
+                            state.editing ||
+                            state.saving ||
+                            state.readOnly
+                        ? null
+                        : cubit.enterEdit,
+                    onCreate: state.saving
+                        ? null
+                        : () async {
+                            final uri = Uri(
+                              path: '/tasks/new',
+                              queryParameters: state.workspaceId.isEmpty
+                                  ? null
+                                  : {'workspaceId': state.workspaceId},
+                            );
+                            final created = await context
+                                .push<TaskCreationResult>(uri.toString());
+                            if (!context.mounted || created == null) return;
+                            cubit.refreshContent();
+                            context.read<MyTasksCubit>().refresh();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              appSnackBar(
+                                context: context,
+                                tone: created.orderWarning
+                                    ? AppSnackBarTone.info
+                                    : AppSnackBarTone.success,
+                                content: Text(
+                                  created.orderWarning
+                                      ? tr(
+                                          context,
+                                          'Задача создана. Не удалось обновить её порядок в колонке',
+                                        )
+                                      : tr(context, 'Задача создана'),
                                 ),
-                              );
-                            },
-                      name:
-                          profile is ProfileLoaded &&
-                              profile.profile.name.isNotEmpty
-                          ? profile.profile.name
-                          : 'Пользователь',
-                    ),
-                  ),
-                if (!state.editing &&
-                    state.workspaceId.isNotEmpty &&
-                    sl.isRegistered<DailyQuoteRepository>())
-                  DashboardDailyQuote(
-                    key: ValueKey('quote-${state.userId}-${state.workspaceId}'),
-                    repository: sl<DailyQuoteRepository>(),
-                    workspaceId: state.workspaceId,
+                              ),
+                            );
+                          },
                   ),
                 if (state.editing)
                   DashboardEditToolbar(
@@ -417,6 +413,7 @@ class _DashboardView extends StatelessWidget {
                                         context,
                                         'Последняя активность',
                                       ),
+                                      'task-map' => tr(context, 'Карта'),
                                       _ => slot.definition?.title ?? slot.id,
                                     },
                                     icon: dashboardWidgetIcon(slot.id),

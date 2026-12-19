@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:jospar/core/network/api_constants.dart';
 
 const projectCoverPresets = {
-  'mountains': 'Горы',
-  'orbit': 'Космос',
-  'sprout': 'Росток',
-  'sunrise': 'Рассвет',
+  'aurora': 'Северное сияние',
+  'dunes': 'Песчаные дюны',
+  'forest': 'Туманный лес',
+  'city': 'Ночной город',
 };
+
+const _legacyProjectCoverIds = {'mountains', 'orbit', 'sprout', 'sunrise'};
 
 String projectPresetUrl(String id) => '/project-covers/$id.webp';
 
@@ -20,9 +22,10 @@ class ProjectCoverImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget? image;
-    final preset = projectCoverPresets.keys.any(
-      (id) => projectPresetUrl(id) == url,
-    );
+    final preset = [
+      ...projectCoverPresets.keys,
+      ..._legacyProjectCoverIds,
+    ].any((id) => projectPresetUrl(id) == url);
     if (preset) {
       image = Image.asset('assets$url', fit: BoxFit.cover);
     } else if (url.startsWith('data:image/')) {

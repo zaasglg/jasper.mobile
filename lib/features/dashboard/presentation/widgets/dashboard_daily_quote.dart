@@ -10,9 +10,11 @@ class DashboardDailyQuote extends StatefulWidget {
     super.key,
     required this.repository,
     required this.workspaceId,
+    this.padding = const EdgeInsets.fromLTRB(16, 0, 16, 16),
   });
   final DailyQuoteRepository repository;
   final String workspaceId;
+  final EdgeInsetsGeometry padding;
   @override
   State<DashboardDailyQuote> createState() => _DashboardDailyQuoteState();
 }
@@ -61,7 +63,7 @@ class _DashboardDailyQuoteState extends State<DashboardDailyQuote>
           final colors = AppColors.of(context);
           return Padding(
             key: const Key('dashboard-daily-quote'),
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: widget.padding,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
